@@ -20,6 +20,7 @@ import discogsAccountRoutes from './routes/discogsAccount.js';
 import { startDiscogsAccountKeeper } from './services/discogsAccount.js';
 import { startNameResolver } from './services/entityNameResolver.js';
 import communityRoutes from './routes/community.js';
+import { imageRouter as shareImageRoutes, sharePage } from './routes/share.js';
 import { requestLogger, startLogPruning, logEvent } from './services/logService.js';
 import { attachUser } from './middleware/auth.js';
 import { startDiscogsMatcher } from './services/discogsMatcher.js';
@@ -78,6 +79,8 @@ app.use('/api/walls',   wallRoutes);
 app.use('/api/playlists', playlistRoutes);
 app.use('/api/discogs-account', discogsAccountRoutes);
 app.use('/api/community', communityRoutes);
+app.use('/api/share', shareImageRoutes); // the share card picture (/api/share/<id>.jpg)
+app.get('/p/:id', sharePage); // a post's share link: link previews read it, people are sent on to the post (Caddy sends /p/* here)
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'Chewing the Ceiling API is running 🌙' });

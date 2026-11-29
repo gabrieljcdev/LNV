@@ -692,11 +692,11 @@ function FitTitle({ text, max = 46, min = 30, two = 26, style }) {
 }
 
 // Share (29 Nov 2026): one tap copies the post's link; a small menu then offers WhatsApp, X, Facebook, Telegram, email and (where the device has one) its own share sheet.
-// The link is /?post=<id>: the feed opens on that post (Feed's link effect).
+// The link is /p/<id> (backend routes/share.js): link previews read it and show the share card; people go on to /?post=<id>, where the feed opens on that post (Feed's link effect).
 function ShareButton({ post, style }) {
   const [copied, setCopied] = useState(false)
   const [at, setAt] = useState(null)
-  const link = `${window.location.origin}/?post=${post.id}`
+  const link = `${window.location.origin}/p/${post.id}` // the share page: link previews show the share card, people are sent on to /?post=<id>
   const what = [artistName(post), post.title].filter(Boolean).join(' – ')
   const text = `${what} on Chewing the Ceiling`
   useEffect(() => {
