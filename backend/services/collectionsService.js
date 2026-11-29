@@ -102,6 +102,17 @@ function entryPage(ownerFilter, params, { before = null, limit = 20, viewer = nu
 // A wall: the posts its owner made or joined, newest first.
 export const wallPage = (wallUserId, opts) => entryPage('owner = @wall', { wall: wallUserId }, opts);
 
+// A post's number on one wall (the same count wallPage gives it), or null if it is not on that wall: the share card shows it with whose feed it is.
+export function wallNumberOf(wallUserId, postId) {
+  const r = db.prepare(`
+    WITH e AS (${ENTRIES}),
+    seen AS (SELECT owner, post_id, at, kind, ROW_NUMBER() OVER (PARTITION BY post_id ORDER BY owner = @me DESC, at, owner) AS rn FROM e WHERE owner = @wall),
+    feed AS (SELECT post_id, ROW_NUMBER() OVER (ORDER BY at, post_id) AS num FROM seen WHERE rn = 1)
+    SELECT num FROM feed WHERE post_id = @pid
+  `).get({ me: null, wall: wallUserId, pid: postId });
+  return r ? r.num : null;
+}
+
 // Your feed (2026-10-03) — the home view once signed in: your own posts and
 // the posts of everyone you follow (and what they joined), newest first.
 // Followed posts are labelled on the cards (followedFrom).

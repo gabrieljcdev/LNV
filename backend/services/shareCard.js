@@ -82,7 +82,8 @@ export async function renderShareCard(post) {
           txt({ fontSize: 30, fontWeight: 700, letterSpacing: -0.5 }, 'chewing the ceiling'),
           h('div', { flexDirection: 'column', alignItems: 'flex-end' },
             txt({ fontSize: 120, fontWeight: 700, lineHeight: 0.9, letterSpacing: -4 }, num),
-            txt({ fontSize: 17, fontWeight: 600, letterSpacing: 2.5, textTransform: 'uppercase', color: look.mut, marginTop: 6 }, kind + (when ? ` · ${when}` : '')))),
+            txt({ fontSize: 17, fontWeight: 600, letterSpacing: 2.5, textTransform: 'uppercase', color: look.mut, marginTop: 6 }, kind + (when ? ` · ${when}` : '')),
+            post.feed_owner ? txt({ fontSize: 19, fontWeight: 700, color: look.ink, marginTop: 10, borderBottom: `3px solid ${look.acc}` }, `${cut(post.feed_owner, 22)}’s feed`) : null)),
         artist ? txt({ fontSize: 26, fontWeight: 600, color: look.mut, marginTop: 28 }, artist) : null,
         txt({ fontSize: titleSize, fontWeight: 700, lineHeight: 1.04, letterSpacing: -1.2, marginTop: 6 }, title)),
       h('div', { flexDirection: 'column' },
@@ -102,10 +103,11 @@ export function sharePageHtml(post, base) {
   const artist = artistOf(post);
   const title = [artist, post.title].filter(Boolean).join(' – ');
   const quote = quoteOf(post);
-  const desc = cut(quote ? `“${quote}”` : `Post ${post.feedNumber ?? post.id} on Chewing the Ceiling`, 200);
+  const where = post.feed_owner ? `№${post.feedNumber ?? post.id} on ${post.feed_owner}’s feed` : `Post ${post.feedNumber ?? post.id}`;
+  const desc = cut(quote ? `${where} · “${quote}”` : `${where} on Chewing the Ceiling`, 200);
   const url = `${base}/p/${post.id}`;
   const img = `${base}/api/share/${post.id}.jpg`;
-  const go = `/?post=${post.id}`;
+  const go = `/?${post.feed_owner ? `feed=${encodeURIComponent(post.feed_owner)}&` : ''}post=${post.id}`; // opens the poster's feed, at the post
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <title>${esc(title)} · Chewing the Ceiling</title>
