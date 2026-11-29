@@ -691,6 +691,49 @@ function FitTitle({ text, max = 46, min = 30, two = 26, style }) {
   return <h2 ref={ref} title={text} style={style}>{text}</h2>
 }
 
+// Share (29 Nov 2026): one tap copies the post's link; a small menu then offers WhatsApp, X, Facebook, Telegram, email and (where the device has one) its own share sheet.
+// The link is /?post=<id>: the feed opens on that post (Feed's link effect).
+function ShareButton({ post, style }) {
+  const [copied, setCopied] = useState(false)
+  const [at, setAt] = useState(null)
+  const link = `${window.location.origin}/?post=${post.id}`
+  const what = [artistName(post), post.title].filter(Boolean).join(' – ')
+  const text = `${what} on Chewing the Ceiling`
+  useEffect(() => {
+    if (!at) return undefined
+    const off = e => { if (!e.target.closest?.('[data-share-menu]')) setAt(null) }
+    const esc = e => { if (e.key === 'Escape') setAt(null) }
+    document.addEventListener('pointerdown', off); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', off); document.removeEventListener('keydown', esc) }
+  }, [at])
+  async function onClick(e) {
+    const r = e.currentTarget.getBoundingClientRect()
+    setAt({ right: Math.max(8, window.innerWidth - r.right), top: r.bottom + 8 })
+    try { await navigator.clipboard.writeText(link) } catch { window.prompt('Copy this link:', link) }
+    setCopied(true); setTimeout(() => setCopied(false), 2400)
+  }
+  const e = encodeURIComponent
+  const items = [
+    ['WhatsApp', `https://wa.me/?text=${e(`${text} ${link}`)}`],
+    ['X', `https://twitter.com/intent/tweet?text=${e(text)}&url=${e(link)}`],
+    ['Facebook', `https://www.facebook.com/sharer/sharer.php?u=${e(link)}`],
+    ['Telegram', `https://t.me/share/url?url=${e(link)}&text=${e(text)}`],
+    ['Email', `mailto:?subject=${e(text)}&body=${e(`${text}\n${link}`)}`],
+  ]
+  const itemStyle = { display: 'block', width: '100%', textAlign: 'left', padding: '9px 14px', border: 0, borderRadius: 12, background: 'none', color: 'var(--theme-text-pri)', fontFamily: "'Barlow', sans-serif", fontSize: 15, fontWeight: 500, cursor: 'pointer', textDecoration: 'none', boxSizing: 'border-box' }
+  return (
+    <>
+      <button onClick={onClick} title="Copy a link to this post" aria-label="Share this post: copies its link" style={style}>{copied ? '✓ link copied' : '↗ share'}</button>
+      {at && createPortal(
+        <div data-share-menu="" role="menu" style={{ position: 'fixed', right: at.right, top: at.top, zIndex: 900, minWidth: 190, padding: 6, borderRadius: 16, background: 'var(--theme-bg)', color: 'var(--theme-text-pri)', border: '1px solid var(--theme-border)', boxShadow: '0 18px 44px rgba(0,0,0,.4)' }}>
+          <div style={{ padding: '6px 14px 4px', fontFamily: "'IBM Plex Mono', monospace", fontSize: 10.5, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'var(--theme-text-sec)' }}>{copied ? '✓ link copied' : 'Link copied'}</div>
+          {items.map(([name, href]) => <a key={name} role="menuitem" href={href} target="_blank" rel="noopener noreferrer" onClick={() => setAt(null)} style={itemStyle} onMouseEnter={ev => { ev.currentTarget.style.background = 'color-mix(in srgb, var(--theme-accent) 14%, transparent)' }} onMouseLeave={ev => { ev.currentTarget.style.background = 'none' }}>{name}</a>)}
+          {typeof navigator.share === 'function' && <button role="menuitem" onClick={() => { navigator.share({ title: text, text, url: link }).catch(() => {}); setAt(null) }} style={itemStyle}>More…</button>}
+        </div>, document.body)}
+    </>
+  )
+}
+
 function PostCard({ post, cardBg, d, onEdit }) {
   const { canModify, deleting, deletePost } = usePostActions(post)
   const { openD3, registerPostRef } = useLayout() || {}
@@ -2883,6 +2926,7 @@ const M = Math.max(280, Math.min(560, IH - 2 * P - 92 - 52 - 3 * G - (tracks.len
                       <b style={{ fontFamily: d.bodyFf, fontWeight: 700, fontSize: hdrNum, lineHeight: 0.9, letterSpacing: '-0.04em' }}>{num}</b>
                       <span style={{ ...mono, fontSize: 11, letterSpacing: '0.14em', color: 'var(--lv-sec)' }}>{tracks.length > 0 ? `${kind} · ${tracks.length} track${tracks.length === 1 ? '' : 's'}` : kind}</span>
                       <span style={{ ...mono, fontSize: 11, letterSpacing: '0.14em', color: 'var(--lv-sec)' }}>{dateStr}</span>
+                      <ShareButton post={post} style={{ ...mono, fontSize: 12, letterSpacing: '0.14em', fontWeight: 600, color: 'var(--lv-pri)', background: 'none', border: 'none', padding: 0, marginTop: 8, cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 4 }} />
                     </div>
                   </div>
                   {/* the media and the details */}
@@ -5744,6 +5788,7 @@ export default function Feed() {
   // drawer; ?playlistinvite=<token> joins a playlist so you can add tracks
   // (signed out, it waits in sessionStorage while you sign in).
   const linksChecked = useRef(false)
+  const linkPost = useRef(null)
   useEffect(() => {
     if (linksChecked.current) return
     linksChecked.current = true
@@ -5751,8 +5796,10 @@ export default function Feed() {
     // ?feed=<username> opens someone's feed (?wall= still works for old links).
     const wallName = params.get('feed') || params.get('wall'), shared = params.get('playlist')
     let invite = params.get('playlistinvite')
-    if (wallName || shared || invite) {
-      for (const k of ['feed', 'wall', 'playlist', 'playlistinvite']) params.delete(k)
+    const sharedPost = Number(params.get('post')) || null // a post's share link (ShareButton): scroll to it once the feed is in
+    if (sharedPost) linkPost.current = sharedPost
+    if (wallName || shared || invite || sharedPost) {
+      for (const k of ['feed', 'wall', 'playlist', 'playlistinvite', 'post']) params.delete(k)
       window.history.replaceState(null, '', window.location.pathname + (params.toString() ? `?${params}` : ''))
     }
     if (wallName) openWall(wallName)
@@ -5783,6 +5830,14 @@ export default function Feed() {
     const seen = new Set()
     return (raw?.pages || []).flatMap(p => p.posts).filter(p => !seen.has(p.id) && seen.add(p.id))
   }, [raw])
+  // A share link (?post=<id>) lands on its post once the first posts are in.
+  useEffect(() => {
+    if (!linkPost.current || !posts.length) return undefined
+    const id = linkPost.current
+    linkPost.current = null
+    const t = setTimeout(() => jumpToPost(id), 900)
+    return () => clearTimeout(t)
+  }, [posts.length]) // eslint-disable-line react-hooks/exhaustive-deps
   // The shelf is only rebuilt when the list of posts changes (below), so a
   // refresh with the same posts but fresher details — a ♥, a reply count,
   // "& you" — gives cards the latest copy by id (2026-10-06).
