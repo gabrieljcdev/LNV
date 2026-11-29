@@ -19,15 +19,25 @@ const getFonts = () => fonts || (fonts = [
   { name: 'Barlow', data: font(700), weight: 700, style: 'normal' },
 ]);
 
-// A few looks (paper, ink, accent, mid), taken by the post's number so a feed of cards has some variety. Every pair passes 4.5:1.
+// The card wears the site's time-of-day palette (frontend/src/services/themeService.js: eight palettes, three hours each): the one on the sharer's screen when they
+// pressed share, carried in the link as ?t=0..7. Same order as the site's palettes. paper = the palette's background, ink/mut = its text, acc = its accent (lightened
+// where the palette's own accent is too dim to read on its background).
 const LOOKS = [
-  { paper: '#eceefa', ink: '#16193a', mut: '#555a7d', acc: '#ff8a5b' },
-  { paper: '#f1ede2', ink: '#25301f', mut: '#5f6a54', acc: '#d9772b' },
-  { paper: '#1b2150', ink: '#f2f3ff', mut: '#b8bde6', acc: '#ff8a5b' },
-  { paper: '#3a1f17', ink: '#fbf1ea', mut: '#dcbfae', acc: '#e8985f' },
-  { paper: '#1f3b27', ink: '#eff6ee', mut: '#b5cdb9', acc: '#e0b341' },
-  { paper: '#f6e8d9', ink: '#3a1f17', mut: '#7a5a4a', acc: '#c4501b' },
+  { name: 'Deep Night',   paper: '#08090B', ink: '#E8EBF0', mut: '#8F97A5', acc: '#9AA3B2', onAcc: '#111' },
+  { name: 'Pre-dawn',     paper: '#0A0D14', ink: '#E6EAF5', mut: '#8C97B8', acc: '#7488C8', onAcc: '#0A0D14' },
+  { name: 'First Light',  paper: '#DCE8F0', ink: '#12304A', mut: '#3F5C73', acc: '#1A4A6B', onAcc: '#fff' },
+  { name: 'Morning',      paper: '#E4E0D6', ink: '#1C2E1E', mut: '#4E6050', acc: '#2C4A2E', onAcc: '#fff' },
+  { name: 'Midday',       paper: '#FFEA61', ink: '#8B1A1A', mut: '#8A4A2A', acc: '#8B1A1A', onAcc: '#FFEA61' },
+  { name: 'Afternoon',    paper: '#E8E2D8', ink: '#1A1612', mut: '#5A5148', acc: '#C4391A', onAcc: '#fff' },
+  { name: 'Evening',      paper: '#2A1A4E', ink: '#FFF1D8', mut: '#D9B9CE', acc: '#FD9367', onAcc: '#2A1A4E' },
+  { name: 'Late Evening', paper: '#1B1928', ink: '#ECE8F5', mut: '#A9A4C2', acc: '#B58BC7', onAcc: '#1B1928' },
 ];
+// Which palette it is right now (London time, the same 3-hour slots the site uses).
+export const slotNow = () => {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/London' }).format(new Date()));
+  return Math.min(7, Math.floor(hour / 3));
+};
+export const cleanSlot = (v) => { const n = Number(v); return Number.isInteger(n) && n >= 0 && n <= 7 ? n : slotNow(); };
 
 const h = (type, style, ...children) => ({ type, props: { style: { display: 'flex', ...style }, children: children.flat().filter(c => c !== null && c !== undefined && c !== false) } });
 const txt = (style, s) => ({ type: 'div', props: { style: { display: 'flex', ...style }, children: String(s) } });
@@ -54,8 +64,8 @@ async function coverData(url) {
   } catch { return null; }
 }
 
-export async function renderShareCard(post) {
-  const look = LOOKS[Number(post.id) % LOOKS.length];
+export async function renderShareCard(post, slot) {
+  const look = LOOKS[cleanSlot(slot)];
   const num = String(post.feedNumber ?? post.id);
   const artist = cut(artistOf(post), 40);
   const title = cut(post.title, 120);
@@ -74,8 +84,8 @@ export async function renderShareCard(post) {
     h('div', { position: 'relative', width: 630, height: 630 },
       art,
       h('div', { position: 'absolute', left: 0, top: 0, width: 630, height: 630, background: 'rgba(6,8,24,0.18)' }),
-      h('div', { position: 'absolute', right: 34, bottom: 34, width: 104, height: 104, borderRadius: 52, background: look.acc, color: '#111', alignItems: 'center', justifyContent: 'center' },
-        { type: 'div', props: { style: { display: 'flex', width: 0, height: 0, marginLeft: 8, borderLeft: '36px solid #111', borderTop: '22px solid transparent', borderBottom: '22px solid transparent' } } })),
+      h('div', { position: 'absolute', right: 34, bottom: 34, width: 104, height: 104, borderRadius: 52, background: look.acc, color: look.onAcc, alignItems: 'center', justifyContent: 'center' },
+        { type: 'div', props: { style: { display: 'flex', width: 0, height: 0, marginLeft: 8, borderLeft: `36px solid ${look.onAcc}`, borderTop: '22px solid transparent', borderBottom: '22px solid transparent' } } })),
     h('div', { flexDirection: 'column', width: 474, height: 546, margin: '44px 48px 40px 48px', justifyContent: 'space-between' },
       h('div', { flexDirection: 'column' },
         h('div', { justifyContent: 'space-between', alignItems: 'flex-start' },
@@ -99,14 +109,15 @@ export async function renderShareCard(post) {
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // The /p/<id> page: link previews read its tags; people are sent straight on to the post.
-export function sharePageHtml(post, base) {
+export function sharePageHtml(post, base, slot) {
   const artist = artistOf(post);
   const title = [artist, post.title].filter(Boolean).join(' – ');
   const quote = quoteOf(post);
   const where = post.feed_owner ? `№${post.feedNumber ?? post.id} on ${post.feed_owner}’s feed` : `Post ${post.feedNumber ?? post.id}`;
   const desc = cut(quote ? `${where} · “${quote}”` : `${where} on Chewing the Ceiling`, 200);
   const url = `${base}/p/${post.id}`;
-  const img = `${base}/api/share/${post.id}.jpg`;
+  const t = cleanSlot(slot);
+  const img = `${base}/api/share/${post.id}.jpg?t=${t}`;
   const go = `/?${post.feed_owner ? `feed=${encodeURIComponent(post.feed_owner)}&` : ''}post=${post.id}`; // opens the poster's feed, at the post
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

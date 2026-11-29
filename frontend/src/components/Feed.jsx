@@ -696,7 +696,8 @@ function FitTitle({ text, max = 46, min = 30, two = 26, style }) {
 function ShareButton({ post, style }) {
   const [copied, setCopied] = useState(false)
   const [at, setAt] = useState(null)
-  const link = `${window.location.origin}/p/${post.id}` // the share page: link previews show the share card, people are sent on to /?post=<id>
+  const slot = Math.max(0, PALETTES.findIndex(p => p.name === getActivePaletteName())) // the time-of-day palette on screen: the share card wears it (?t=0..7)
+  const link = `${window.location.origin}/p/${post.id}?t=${PALETTES.some(p => p.name === getActivePaletteName()) ? slot : getAutoIndex()}` // the share page: link previews show the share card, people are sent on to the post
   const what = [artistName(post), post.title].filter(Boolean).join(' – ')
   const text = `${what} on Chewing the Ceiling`
   useEffect(() => {

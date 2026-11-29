@@ -2,7 +2,7 @@
 // (WhatsApp, Discord, iMessage, Facebook, X...) read its tags and show the share card: /api/share/<id>.jpg (services/shareCard.js).
 import express from 'express';
 import db from '../db/database.js';
-import { renderShareCard, sharePageHtml } from '../services/shareCard.js';
+import { renderShareCard, sharePageHtml, cleanSlot } from '../services/shareCard.js';
 import { wallNumberOf } from '../services/collectionsService.js';
 
 export const imageRouter = express.Router();
@@ -25,13 +25,13 @@ const cache = new Map();
 const CACHE_MAX = 300;
 let busy = 0;
 const waiting = [];
-async function render(post) {
-  const key = `${post.id}|${post.feedNumber}|${post.feed_owner}|${post.title}|${post.post_title}|${post.notes}|${post.cover_image}|${post.artists[0]?.artist_name || ''}`;
+async function render(post, slot) {
+  const key = `${slot}|${post.id}|${post.feedNumber}|${post.feed_owner}|${post.title}|${post.post_title}|${post.notes}|${post.cover_image}|${post.artists[0]?.artist_name || ''}`;
   if (cache.has(key)) { const v = cache.get(key); cache.delete(key); cache.set(key, v); return v; }
   while (busy >= 2) await new Promise(r => waiting.push(r)); // two cards at a time at most
   busy++;
   try {
-    const buf = await renderShareCard(post);
+    const buf = await renderShareCard(post, slot);
     cache.set(key, buf);
     if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
     return buf;
@@ -42,7 +42,7 @@ imageRouter.get('/:id.jpg', async (req, res, next) => {
   try {
     const post = postForShare(Number(req.params.id));
     if (!post) return res.status(404).type('text/plain').send('No such post');
-    const buf = await render(post);
+    const buf = await render(post, cleanSlot(req.query.t));
     res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600' });
     res.send(buf);
   } catch (err) { next(err); }
@@ -54,6 +54,6 @@ export function sharePage(req, res, next) {
     const base = (process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
     if (!post) return res.redirect(302, '/');
     res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=600' });
-    res.send(sharePageHtml(post, base));
+    res.send(sharePageHtml(post, base, req.query.t));
   } catch (err) { next(err); }
 }
