@@ -10,6 +10,7 @@ import { logEvent } from '../services/logService.js';
 import { recordEvent, cleanOrigin } from '../db/activityDb.js';
 import { notify, recordMentions, mentionsOfPost, removeMyMention } from '../services/notifications.js';
 import rateLimit from 'express-rate-limit';
+import { djLabelsCached } from '../services/djProfile.js';
 import { recordRelatedReleases } from '../services/discogsService.js';
 import { firstFriend } from '../services/authService.js';
 import { sharedFeedPage, sharedFeedAdders, memberRole, userByName, wallPage, homePage, hiddenIds, hidePost, unhidePost, hiddenPosts } from '../services/collectionsService.js';
@@ -76,6 +77,8 @@ function getFullPost(postId) {
   // The newest replies, oldest of them first, for the card's reply strip (it shows as many as fit).
   const latestComments = db.prepare('SELECT c.id, c.content, c.created_at, u.username FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? AND c.private = 0 ORDER BY c.created_at DESC, c.id DESC LIMIT 6').all(postId).reverse();
   const full = { ...post, artists, labels, genres, tracks, user, commentCount, alsoPostedBy, alsoPostedHow, mentions: mentionsOfPost(postId), playlists, latestComments };
+  // A live set's DJ, when matched on Discogs: the labels their releases are mostly on (from the cached release list, no network), shown on the set's card.
+  if (post.post_type === 'livemix' && artists[0]?.discogs_artist_id) full.djLabels = djLabelsCached(artists[0].discogs_artist_id).map(l => l.name);
   // Posted on a friend's wall: whose (cards show "on <name>'s wall").
   if (post.wall_user_id && post.wall_user_id !== post.user_id) {
     full.wallOwner = db.prepare('SELECT username FROM users WHERE id = ?').get(post.wall_user_id)?.username || null;

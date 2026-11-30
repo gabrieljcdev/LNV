@@ -5,6 +5,7 @@ import { searchDiscogs, searchDiscogsBarcode, getRelease, getArtistReleases, get
 import { getChannelUploads, extractVideoId, channelsWithVerdicts } from '../services/youtubeService.js';
 import { spotifyConfigured, spotifyAlbum, spotifyTrack, spotifyBarcodeFor } from '../services/spotifyService.js';
 import { lastfmGenres } from '../services/lastfmService.js';
+import { djDiscogs } from '../services/djProfile.js';
 import { genresFromTags, parseSoundCloudTags } from '../services/genreTags.js';
 
 const router = express.Router();
@@ -2237,6 +2238,14 @@ router.get('/resolve', async (req, res) => {
     // No Discogs release but the platform named the album a track is on: the post carries the album's title.
     if (!result.discogs_id && result._search?.kind === 'track' && result._search.album && result.detected_type !== 'livemix') result.title = stripReleaseSuffix(result._search.album);
     delete result._search;
+    // A live set never gets a Discogs release, but its DJ can be matched to ONE Discogs artist (exactly one of that exact name, never a guess): the id is saved
+    // on the post, so the artist drawer has the discography and labels (services/djProfile.js).
+    if (result?.detected_type === 'livemix' && result.artists?.length && !result.artists[0].id) {
+      try {
+        const dj = await djDiscogs(result.artists[0].name);
+        if (dj.id) result.artists = result.artists.map((a, i) => (i === 0 ? { ...a, id: dj.id } : a));
+      } catch { /* the set still posts without it */ }
+    }
 
     // ── Attach real Discogs artist/label ids ────────────────────────────────
     // One place for all twelve platforms. Whenever a resolver landed on a

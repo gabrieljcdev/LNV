@@ -2837,6 +2837,7 @@ function ShelfCard({ post, cardBg, d, onEdit, idx = 0, phone = false, nextBg = n
       // feed scrolls as one shelf under the strip. The next post's colour sits behind the curve, so there is no gap and no overlap. The cover art is always there;
       // the player sits on top of it, and the actions float on the art as plain text.
       const bigCover = rightSizedCover(post.cover_image || post.coverImage || post.thumb_image || post.thumbImage || post.cover_art || '', 640) // the sleeve's media is bigger than the 330 px the other cards use
+      const djId = live ? post.artists?.[0]?.discogs_artist_id : null // a live set's DJ matched on Discogs: their artist drawer has the discography and labels
       const hdrNum = num.length <= 2 ? 84 : num.length === 3 ? 66 : num.length === 4 ? 52 : 40
       const dateStr = stampOf(post.created_at).split(' · ')[0]
       const isVideo = curP === 'youtube'
@@ -2886,6 +2887,7 @@ const M = Math.max(280, Math.min(560, IH - 2 * P - 92 - 52 - 3 * G - (tracks.len
                     <div data-inner-scroll={live ? undefined : ''} style={live ? { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr)', gap: '0 32px', alignItems: 'start' } : { flex: 1, minWidth: 0, overflowY: 'auto', paddingRight: 4, ...INNER_SCROLL_STYLE }}>
 <div>
                       {live && channelName(post) && <div style={{ marginBottom: 20 }}><span style={lab}>Channel</span><div style={fval}><DrawerLink kind="live" name={channelName(post)}>{channelName(post)}</DrawerLink>{' '}<FavHeart kind="channel" name={channelName(post)} size={16} style={{ color: 'var(--lv-sec)' }} /></div></div>}
+                      {live && post.djLabels?.length > 0 && <div style={{ marginBottom: 20 }}><span style={lab}>Releases on</span><div style={{ ...fval, fontSize: 18 }}>{post.djLabels.map((n, k) => <span key={n}>{k > 0 && ', '}<DrawerLink kind="labels" name={n}>{n}</DrawerLink></span>)}</div></div>}
                       {label && <div style={{ marginBottom: 20 }}><span style={lab}>Label</span><div style={fval}><DrawerLink kind="labels" name={label}>{label}</DrawerLink></div></div>}
                       {(catNo || post.year) && <div style={{ marginBottom: 20 }}><span style={lab}>Cat. no. · Year</span><div style={fval}>{[catNo, post.year].filter(Boolean).join(' · ')}</div></div>}
                       {post.genres?.length > 0 && <div style={{ marginBottom: 20 }}><span style={lab}>Genres</span><div style={{ ...fval, fontWeight: 400, fontSize: 17, lineHeight: 1.4, color: 'var(--lv-sec)' }}>{post.genres.map((g, k) => <span key={g}>{k > 0 && ', '}<DrawerLink kind="genres" name={g} quiet style={{ textDecoration: 'underline', textDecorationColor: 'color-mix(in srgb, currentColor 35%, transparent)', textUnderlineOffset: 3 }}>{g}</DrawerLink></span>)}</div></div>}
@@ -2919,7 +2921,7 @@ const M = Math.max(280, Math.min(560, IH - 2 * P - 92 - 52 - 3 * G - (tracks.len
                   <div style={{ position: 'relative', height: 92, flexShrink: 0 }}>
                     <div style={{ position: 'absolute', left: 0, top: 0, right: 150 }}>
                       <div style={{ fontFamily: d.bodyFf, fontWeight: 500, fontSize: 20, lineHeight: 1.15, color: 'var(--lv-sec)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {artist && !isVariousArtist(artist) ? <DrawerLink kind={live ? 'live' : 'artists'} name={artist} quiet style={{ color: 'inherit', fontWeight: 'inherit', fontSize: 'inherit', textDecoration: 'underline', textDecorationThickness: 1.5, textUnderlineOffset: 5, textDecorationColor: 'color-mix(in srgb, currentColor 55%, transparent)' }}>{artist}</DrawerLink> : (artist || (live ? channelName(post) : post.title))}
+                        {artist && !isVariousArtist(artist) ? <DrawerLink kind={live && !djId ? 'live' : 'artists'} name={artist} quiet style={{ color: 'inherit', fontWeight: 'inherit', fontSize: 'inherit', textDecoration: 'underline', textDecorationThickness: 1.5, textUnderlineOffset: 5, textDecorationColor: 'color-mix(in srgb, currentColor 55%, transparent)' }}>{artist}</DrawerLink> : (artist || (live ? channelName(post) : post.title))}
                       </div>
                       {(() => { const hs = { margin: '4px 0 0', fontFamily: d.bodyFf, fontWeight: 700, fontSize: 46, lineHeight: 1.04, letterSpacing: '-0.025em', color: 'var(--lv-pri)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }; return live ? <FitTitle text={post.title} style={hs} /> : <h2 title={post.title} style={hs}>{post.title}</h2> })()}
                     </div>
@@ -2947,7 +2949,10 @@ const M = Math.max(280, Math.min(560, IH - 2 * P - 92 - 52 - 3 * G - (tracks.len
                         <span style={{ flex: 1 }} />
                         <HideButton post={post} label="Hide" style={txt} />
                         {live
-                          ? post.stream_url && <a href={post.stream_url} target="_blank" rel="noopener noreferrer" title="Open the set where it is hosted" style={txt}>Open on {SOURCE_NAME[platformOf(post.stream_url)] || 'source'} ↗</a>
+                          ? <>
+                            {djId && <button onClick={() => openD3?.('artists', { filter: artist })} title={`${artist}'s discography on Discogs`} style={txt}>Discography</button>}
+                            {post.stream_url && <a href={post.stream_url} target="_blank" rel="noopener noreferrer" title="Open the set where it is hosted" style={txt}>Open on {SOURCE_NAME[platformOf(post.stream_url)] || 'source'} ↗</a>}
+                          </>
                           : <>
                             <a href={discogsHref} target="_blank" rel="noopener noreferrer" title={discogsExact ? 'Open release on Discogs' : 'Search Discogs'} style={txt}>Discogs ↗</a>
                             {buyHref && <a href={buyHref} target="_blank" rel="noopener noreferrer" style={txt}>Buy ↗</a>}
