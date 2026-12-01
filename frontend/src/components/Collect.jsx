@@ -761,7 +761,7 @@ export function WallCard({ username, compact = false, friends, onSleeve = false 
   // The growing grid (1 Dec 2026, ?profile=grid): the same sections, in boxes that grow on hover, with the scrolling showcase first. Desktop only.
   if (PROFILE_GRID && !compact && MOD) {
     const gridId = <Blk bg={tone('showcase')} style={{ padding: '16px 26px' }}>{identity}</Blk>
-    const gridShell = { ...shell, width: Math.min(1280, Math.max(900, Math.round(window.innerWidth * 0.7))), padding: onSleeve ? '14px 18px 14px 36px' : '14px 0' }
+    const gridShell = { ...shell, width: Math.min(1280, Math.max(720, window.innerWidth - 108 - 640)) /* what is left of the window beside the open drawer (rail 108 + drawer 640), so the profile and a drawer fit side by side */, padding: onSleeve ? '14px 18px 14px 36px' : '14px 0' }
     return (
       <div {...cardTag} style={gridShell}>
         <style>{BLOCK_CSS}{MODULE_CSS}</style>
