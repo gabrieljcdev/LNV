@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import db from '../db/database.js';
+import { topPlays, keepsListening } from './listeningHistory.js';
 
 // Posts a person has hidden from their own view (2026-10-22): silent: no notice, nothing changes on the post, its poster's
 // wall or any count, and nobody else's view. Only the hider's feeds and walls drop it.
@@ -271,26 +272,17 @@ export function setLater(userId, kind, name, on) {
 }
 export const postedLabels = userId => tally('post_labels', 'label_name', userId, 500);
 // The profile showcase (1 Dec 2026): which panels the owner shows visitors. Default: the box on, every panel on.
-export const SHOWCASE_PANELS = ['recent', 'shelf', 'hl', 'pin'];
+export const SHOWCASE_PANELS = ['recent', 'shelf', 'hl', 'repeat'];
 export function showcaseOf(userId) {
   let j = {};
   try { j = JSON.parse(db.prepare('SELECT showcase FROM users WHERE id = ?').get(userId)?.showcase || '{}'); } catch { /* default */ }
   const panels = {};
   for (const k of SHOWCASE_PANELS) panels[k] = j.panels?.[k] === undefined ? true : !!j.panels[k];
-  return { on: j.on === undefined ? true : !!j.on, panels, pinned: Number(j.pinned) || null };
+  return { on: j.on === undefined ? true : !!j.on, panels, counts: j.counts === undefined ? true : !!j.counts };
 }
-export function setShowcase(userId, { on, panels, pinned } = {}) {
+export function setShowcase(userId, { on, panels, counts } = {}) {
   const cur = showcaseOf(userId);
-  const next = { on: on === undefined ? cur.on : !!on, panels: { ...cur.panels }, pinned: cur.pinned };
-  // "On repeat": one record of theirs pinned to the profile (must be on their own wall); null unpins.
-  if (pinned !== undefined) {
-    if (pinned === null) next.pinned = null;
-    else {
-      const id = Number(pinned);
-      const mine = db.prepare('SELECT 1 FROM posts WHERE id = ? AND wall_user_id = ? AND is_spotlight = 0').get(id, userId) || db.prepare('SELECT 1 FROM post_joins WHERE post_id = ? AND user_id = ?').get(id, userId);
-      if (mine) next.pinned = id;
-    }
-  }
+  const next = { on: on === undefined ? cur.on : !!on, panels: { ...cur.panels }, counts: counts === undefined ? cur.counts : !!counts };
   for (const k of SHOWCASE_PANELS) if (panels && panels[k] !== undefined) next.panels[k] = !!panels[k];
   db.prepare('UPDATE users SET showcase = ? WHERE id = ?').run(JSON.stringify(next), userId);
   return next;
@@ -307,15 +299,6 @@ function shelfOf(ownerId, viewerId) {
   const labs = new Map();
   for (const l of db.prepare(`SELECT post_id, label_name FROM post_labels WHERE post_id IN (${q}) ORDER BY id`).all(...ids)) if (!labs.has(l.post_id)) labs.set(l.post_id, l.label_name);
   return rows.filter(r => posts.has(r.id)).map(r => { const p = posts.get(r.id); return { id: r.id, num: r.num, at: r.at, title: p.title, artist: arts.get(r.id) || '', label: labs.get(r.id) || '', cover: p.thumb_image || p.cover_image || null, live: p.post_type === 'livemix' }; });
-}
-// The record pinned under "On repeat": the post's own words (notes) go with it.
-function pinnedOf(postId) {
-  if (!postId) return null;
-  const p = db.prepare('SELECT id, title, year, notes, cover_image, thumb_image FROM posts WHERE id = ? AND is_spotlight = 0').get(postId);
-  if (!p) return null;
-  const artist = db.prepare('SELECT artist_name FROM post_artists WHERE post_id = ? ORDER BY id LIMIT 1').get(postId)?.artist_name || '';
-  const label = db.prepare('SELECT label_name FROM post_labels WHERE post_id = ? ORDER BY id LIMIT 1').get(postId)?.label_name || '';
-  return { postId: p.id, title: p.title, artist, label, year: p.year || null, quote: (p.notes || '').slice(0, 280), cover: p.thumb_image || p.cover_image || null };
 }
 // The tracks someone highlighted (the star on a card), newest first, with the record each is on.
 function highlightsOf(ownerId) {
@@ -365,7 +348,12 @@ export function profileOf(ownerId, viewerId) {
   // The showcase box: the owner sees every panel with their choices; a visitor gets only what is shown.
   const sc = showcaseOf(ownerId);
   out.showcase = sc;
-  if (own || sc.on) { out.shelf = shelfOf(ownerId, viewerId); out.highlights = highlightsOf(ownerId); out.pinned = pinnedOf(sc.pinned); }
+  if (own || sc.on) { out.shelf = shelfOf(ownerId, viewerId); out.highlights = highlightsOf(ownerId);
+    // "On repeat": top plays, only for people who keep a listening history; visitors get the list only if the panel is on, and the numbers only if counts are.
+    const top = topPlays(ownerId, 10);
+    if (own) out.listening = keepsListening(ownerId); // only you see whether you keep a history
+    if (own || (sc.panels.repeat && top.length)) out.topPlays = (own || sc.counts) ? top : top.map(({ plays, ...t }) => t);
+  }
   if (own) {
     out.allPlaylists = db.prepare('SELECT * FROM playlists WHERE owner_id = ? ORDER BY is_default DESC, created_at').all(ownerId).map(playlistRow);
     out.private = {

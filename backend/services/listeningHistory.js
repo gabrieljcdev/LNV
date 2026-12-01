@@ -3,8 +3,9 @@
 //
 // The rules (they match what the About and the privacy notice must say before this goes live):
 //   • OFF until the person turns it on (user_prefs.keep_listening). While off, nothing is recorded and the endpoint says so.
-//   • Private to the account: nothing here is shown on a wall or to anyone else; the only readers are these routes, for the
-//     signed-in person's own data.
+//   • Private to the account, with ONE exception the person controls (1 Dec 2026, gabriel): the profile's "On repeat" panel shows their top
+//     tracks and, unless they switch the numbers off, how many plays each has. It only exists for people who keep a history, and they can
+//     hide the panel or just the numbers. Nothing else here is shown to anyone else.
 //   • The person can see it (recent plays, a summary), take it with them (export) and clear it, or switch it off and clear it.
 //   • Ids and short labels only, never text. Old plays roll off after LISTENING_KEEP_DAYS.
 //   • It never steers what plays or what the feed shows: the site connects people, it does not recommend tracks. A summary is
@@ -101,4 +102,22 @@ export function deleteUserActivity(userId) {
     activity.prepare('DELETE FROM user_prefs WHERE user_id = ?').run(userId);
     return events;
   })();
+}
+
+// The tracks a person played most (profile "On repeat", 1 Dec 2026): [{ trackId, postId, title, position, record, artist, cover, plays }], most first.
+// A set or a single with no tracklist has no track id: it counts as its post.
+export function topPlays(userId, limit = 10) {
+  if (!keepsListening(userId)) return [];
+  const rows = activity.prepare(`SELECT track_id, post_id, COUNT(*) AS n FROM events WHERE user_id = ? AND kind = 'play' AND (track_id IS NOT NULL OR post_id IS NOT NULL)
+    GROUP BY COALESCE(track_id, -post_id) ORDER BY n DESC, MAX(id) DESC LIMIT ?`).all(userId, limit);
+  const out = [];
+  for (const r of rows) {
+    const t = r.track_id ? db.prepare('SELECT id, post_id, position, title FROM post_tracks WHERE id = ?').get(r.track_id) : null;
+    const postId = t?.post_id || r.post_id;
+    const p = postId ? db.prepare('SELECT id, title, cover_image, thumb_image FROM posts WHERE id = ?').get(postId) : null;
+    if (!p) continue;
+    const artist = db.prepare('SELECT artist_name FROM post_artists WHERE post_id = ? ORDER BY id LIMIT 1').get(postId)?.artist_name || '';
+    out.push({ trackId: t?.id || null, postId, title: t?.title || p.title, position: t?.position || null, record: p.title, artist, cover: p.thumb_image || p.cover_image || null, plays: r.n });
+  }
+  return out;
 }
