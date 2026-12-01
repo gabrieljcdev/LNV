@@ -884,6 +884,10 @@ export function AboutDrawer() {
       <p style={p}>Tap ☆ on a track to highlight it. The poster picks the track they’re posting the record for, and everyone else can highlight the one they’d play, so a record’s best moments show up on the card. Replies sit under the post; the 🔒 sends one privately to whoever posted it. You can delete your own replies.</p>
       <h3 style={h3}>Playlists and your Discogs shelf</h3>
       <p style={p}>Add any track to a playlist with +. Playlists on a profile show up on the posts they contain (“In playlists”). Connect your Discogs name and your collection and wantlist become private playlists of their own.</p>
+      {/* 2026-12-01: the profile's On repeat panel shows top plays (backend collectionsService profileOf / listeningHistory topPlays). Keep in step. */}
+      <h3 style={h3}>Your data, and what your profile shows</h3>
+      <p style={p}>Nothing about how you use the site is recorded unless you switch it on, under <b style={{ color: PRI }}>Your data</b> (your initial at the bottom of the strip). Switch on a listening history and it is yours: you can read it, take a copy and clear it any time.</p>
+      <p style={p}>One place it can show: your profile’s <b style={{ color: PRI }}>On repeat</b> panel lists the tracks you play most, with how many times you’ve played each. It only exists if you keep a listening history, and visitors see it unless you hide it: hide the whole panel (the dot beside its name), just the play counts (“Show play counts”), or the whole showcase box. Nothing else about your listening is ever shown, and it never decides what plays or what turns up in anyone’s feed.</p>
       {/* 2026-10-04: the players are the platforms' own, ads included — so
           point people at the ways to hear them without. No ad-blocker
           suggestions: the YouTube embed terms forbid encouraging that. */}

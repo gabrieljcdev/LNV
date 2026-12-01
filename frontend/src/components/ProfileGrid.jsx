@@ -48,6 +48,11 @@ function useBesideDrawer(ref) {
   }, [ref])
 }
 
+// The grow / shrink of the boxes (gabriel, 1 Dec 2026: slower, with more weight): a slow start and a soft landing, and the contents fade in after the box has opened.
+const GROW = 'flex .75s cubic-bezier(.65, 0, .2, 1)'
+const FADE_IN = 'lnv-grow-in .5s ease-out .3s both'
+const OPEN_DELAY_MS = 110 // the pointer has to rest on a box a moment before it opens, so skimming across the grid doesn't flicker it
+
 const MONO = "'IBM Plex Mono', ui-monospace, monospace"
 const PANELS = [['shelf', 'Shelf'], ['hl', 'Highlights'], ['repeat', 'On repeat']]
 
@@ -166,16 +171,20 @@ function Showcase({ p, owner, jump, refresh }) {
 
 // A box that grows. `body` shows when open; closed it shows the count and a one-line teaser.
 function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide }) {
+  const timer = useRef(null)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const soon = () => { clearTimeout(timer.current); timer.current = setTimeout(onOpen, OPEN_DELAY_MS) }
+  const now = () => { clearTimeout(timer.current); onOpen() }
   return (
-    <div onMouseEnter={onOpen} onFocus={onOpen} onClick={onOpen} tabIndex={0}
-      style={{ flex: open ? (wide || 3.4) : 1, minWidth: 0, minHeight: 0, display: 'flex', transition: 'flex .38s cubic-bezier(.3,.8,.3,1)', outline: 'none' }}>
+    <div onMouseEnter={soon} onMouseLeave={() => clearTimeout(timer.current)} onFocus={now} onClick={now} tabIndex={0}
+      style={{ flex: open ? (wide || 3.4) : 1, minWidth: 0, minHeight: 0, display: 'flex', transition: GROW, outline: 'none' }}>
       <Blk bg={bg} style={{ flex: 1, minWidth: 0, minHeight: 0, padding: '22px 24px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.01em' }}>{title}</div>
         {!open && <>
-          <div style={{ fontSize: 64, fontWeight: 200, lineHeight: 0.9, letterSpacing: '-0.05em', marginTop: 18 }}>{String(count).padStart(2, '0')}</div>
-          <div style={{ fontFamily: MONO, fontSize: 12, opacity: 0.6, marginTop: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{teaser}</div>
+          <div style={{ fontSize: 64, fontWeight: 200, lineHeight: 0.9, letterSpacing: '-0.05em', marginTop: 18, animation: FADE_IN }}>{String(count).padStart(2, '0')}</div>
+          <div style={{ fontFamily: MONO, fontSize: 12, opacity: 0.6, marginTop: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', animation: FADE_IN }}>{teaser}</div>
         </>}
-        {open && <div data-inner-scroll style={{ flex: 1, minHeight: 0, marginTop: 14, overflowY: 'auto', scrollbarWidth: 'thin', display: 'flex', flexDirection: 'column' }}>{children}</div>}
+        {open && <div data-inner-scroll style={{ flex: 1, minHeight: 0, marginTop: 14, overflowY: 'auto', scrollbarWidth: 'thin', display: 'flex', flexDirection: 'column', animation: FADE_IN }}>{children}</div>}
       </Blk>
     </div>
   )
@@ -204,12 +213,13 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
   const cur = boxes.some(b => b.k === open) ? open : boxes[0].k
   const r1 = boxes.slice(0, 3), r2 = boxes.slice(3)
   const row = list => (
-    <div style={{ display: 'flex', gap: 8, flex: list.some(b => b.k === cur) ? 3.4 : 1, minHeight: 0, transition: 'flex .38s cubic-bezier(.3,.8,.3,1)' }}>
+    <div style={{ display: 'flex', gap: 8, flex: list.some(b => b.k === cur) ? 3.4 : 1, minHeight: 0, transition: GROW }}>
       {list.map(b => <GrowBox key={b.k} bg={b.bg} title={b.title} count={b.count} teaser={b.teaser} wide={b.wide} open={b.k === cur} onOpen={() => setOpen(b.k)}>{b.body}</GrowBox>)}
     </div>
   )
   return (
     <div ref={rootRef} style={{ display: 'flex', flexDirection: 'column', gap: 8, height: '100%', minHeight: 640 }}>
+      <style>{'@keyframes lnv-grow-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}@media (prefers-reduced-motion: reduce){[data-profile-card] *{transition-duration:.01s !important;animation-duration:.01s !important}}'}</style>
       <div style={{ flex: 'none' }}>{identity}</div>
       {row(r1)}
       {r2.length > 0 && row(r2)}
