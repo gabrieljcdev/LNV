@@ -19,7 +19,7 @@ const profileApi = {
 }
 
 const MONO = "'IBM Plex Mono', ui-monospace, monospace"
-const PANELS = [['recent', 'Latest posts'], ['shelf', 'Shelf'], ['hl', 'Highlights'], ['pin', 'On repeat']]
+const PANELS = [['shelf', 'Shelf'], ['hl', 'Highlights'], ['pin', 'On repeat']]
 const ROTATE_MS = 7000
 
 function Cover({ src, size, radius = 10 }) {
@@ -27,7 +27,7 @@ function Cover({ src, size, radius = 10 }) {
 }
 
 function Showcase({ p, owner, jump, refresh }) {
-  const [panel, setPanel] = useState('recent')
+  const [panel, setPanel] = useState('shelf')
   const [auto, setAuto] = useState(true)
   const [paused, setPaused] = useState(false)
   const [q, setQ] = useState('')
@@ -72,18 +72,6 @@ function Showcase({ p, owner, jump, refresh }) {
       </div>
       <style>{'@keyframes lnv-prog{from{width:0}to{width:100%}}'}</style>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none' }}>
-        {cur === 'recent' && (shelf.length === 0
-          ? <div style={{ fontSize: 15, opacity: 0.65 }}>{owner ? 'Nothing posted yet. Your records land here, newest first.' : 'Nothing posted yet.'}</div>
-          : shelf.slice(0, 8).map(x => (
-            <button key={x.id} onClick={() => jump?.(x.id)} style={{ display: 'flex', alignItems: 'center', gap: 14, width: '100%', padding: '8px 12px', borderRadius: 12, background: 'none', border: 0, color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
-              <Cover src={x.cover} size={52} />
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: 17, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.title}</span>
-                <span style={{ display: 'block', fontSize: 14, opacity: 0.65, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[x.artist, x.label].filter(Boolean).join(' · ')}</span>
-              </span>
-              <span style={{ fontFamily: MONO, fontSize: 12, opacity: 0.6 }}>№ {x.num}</span>
-            </button>
-          )))}
         {cur === 'hl' && (hls.length === 0
           ? <div style={{ fontSize: 15, opacity: 0.65 }}>{owner ? 'Tracks you highlight with the star on a post show here.' : 'No highlights yet.'}</div>
           : hls.map(x => (
