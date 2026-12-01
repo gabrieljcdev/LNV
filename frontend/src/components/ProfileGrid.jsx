@@ -24,27 +24,49 @@ const profileApi = {
 // is under it, the feed slides along until the profile's left edge sits at the drawer's right edge, and slides back when the drawer closes.
 // The feed's sideways position is its #scroll-outer scrollTop (about 1.5 px of card movement per px of scrollTop), so the move is measured and trimmed once.
 const DRAWER_RIGHT = () => 108 + Math.min(640, window.innerWidth - 108) + 8
-function useBesideDrawer(ref) {
+// While it is beside the drawer the profile stays live (gabriel, 1 Dec 2026): no scrim over it, so a shelf cover can be clicked to swap the drawer to that record.
+// Ways out: the drawer's ×, Esc, another playlist, or a hard scroll (a lot of wheel in a short time closes the drawer and carries on scrolling).
+const HARD_SCROLL_PX = 900
+function useBesideDrawer(ref, closeDrawer) {
+  const closeRef = useRef(closeDrawer)
+  useEffect(() => { closeRef.current = closeDrawer }) // read at call time, so a new function each render doesn't restart the effect below
   useEffect(() => {
     const so = document.getElementById('scroll-outer')
     const drawer = document.getElementById('lnv-drawer')
     if (!so || !drawer) return
-    let saved = null, timer = null
+    let saved = null, timer = null, active = false, acc = 0, accTimer = null
     const left = () => ref.current?.getBoundingClientRect().left ?? null
+    const onWheel = e => {
+      if (e.target.closest?.('#lnv-drawer')) return // the drawer's own list scrolls on its own
+      acc += Math.abs(e.deltaX) + Math.abs(e.deltaY)
+      clearTimeout(accTimer); accTimer = setTimeout(() => { acc = 0 }, 350)
+      if (acc > HARD_SCROLL_PX) { acc = 0; closeRef.current?.() }
+    }
     const apply = () => {
       const open = drawer.getAttribute('aria-hidden') === 'false'
       clearTimeout(timer)
-      if (open && saved === null) {
+      if (open && !active) {
         const l = left(), r = ref.current?.getBoundingClientRect().right
-        if (l === null || r < 0 || l > window.innerWidth || l >= DRAWER_RIGHT() - 4) return // not in view, or already beside it
-        saved = so.scrollTop
-        so.scrollTop = Math.max(0, so.scrollTop - (DRAWER_RIGHT() - l) / 1.5)
-        timer = setTimeout(() => { const l2 = left(); if (l2 !== null && Math.abs(l2 - DRAWER_RIGHT()) > 6) so.scrollTop = Math.max(0, so.scrollTop - (DRAWER_RIGHT() - l2) / 1.5) }, 900)
-      } else if (!open && saved !== null) { so.scrollTop = saved; saved = null }
+        if (l === null || r < 0 || l > window.innerWidth) return // the profile is not on screen: the drawer works as it always did
+        active = true; acc = 0
+        document.body.dataset.besideDrawer = '1'
+        window.addEventListener('wheel', onWheel, { passive: true })
+        if (l < DRAWER_RIGHT() - 4 && saved === null) {
+          saved = so.scrollTop
+          so.scrollTop = Math.max(0, so.scrollTop - (DRAWER_RIGHT() - l) / 1.5)
+          timer = setTimeout(() => { const l2 = left(); if (l2 !== null && Math.abs(l2 - DRAWER_RIGHT()) > 6) so.scrollTop = Math.max(0, so.scrollTop - (DRAWER_RIGHT() - l2) / 1.5) }, 900)
+        }
+      } else if (!open && active) {
+        active = false
+        delete document.body.dataset.besideDrawer
+        window.removeEventListener('wheel', onWheel)
+        clearTimeout(accTimer)
+        if (saved !== null) { so.scrollTop = saved; saved = null }
+      }
     }
     const mo = new MutationObserver(apply)
     mo.observe(drawer, { attributes: true, attributeFilter: ['aria-hidden'] })
-    return () => { mo.disconnect(); clearTimeout(timer) }
+    return () => { mo.disconnect(); clearTimeout(timer); clearTimeout(accTimer); window.removeEventListener('wheel', onWheel); delete document.body.dataset.besideDrawer }
   }, [ref])
 }
 
@@ -193,7 +215,8 @@ function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide }) {
 export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, commonSection, labels, artists, channels, playlists, follows, followers, jump }) {
   const qc = useQueryClient()
   const rootRef = useRef(null)
-  useBesideDrawer(rootRef)
+  const { closeD3 } = useLayout() || {}
+  useBesideDrawer(rootRef, closeD3)
   const refresh = () => qc.invalidateQueries({ queryKey: ['wall', username, 'profile'] })
   const sc = p.showcase || { on: true, panels: { recent: true, shelf: true, hl: true, repeat: true } }
   const showShowcase = owner || (sc.on && PANELS.some(([k]) => sc.panels[k]) && (p.shelf || []).length > 0)
