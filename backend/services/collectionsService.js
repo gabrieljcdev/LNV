@@ -271,17 +271,26 @@ export function setLater(userId, kind, name, on) {
 }
 export const postedLabels = userId => tally('post_labels', 'label_name', userId, 500);
 // The profile showcase (1 Dec 2026): which panels the owner shows visitors. Default: the box on, every panel on.
-export const SHOWCASE_PANELS = ['recent', 'shelf'];
+export const SHOWCASE_PANELS = ['recent', 'shelf', 'hl', 'pin'];
 export function showcaseOf(userId) {
   let j = {};
   try { j = JSON.parse(db.prepare('SELECT showcase FROM users WHERE id = ?').get(userId)?.showcase || '{}'); } catch { /* default */ }
   const panels = {};
   for (const k of SHOWCASE_PANELS) panels[k] = j.panels?.[k] === undefined ? true : !!j.panels[k];
-  return { on: j.on === undefined ? true : !!j.on, panels };
+  return { on: j.on === undefined ? true : !!j.on, panels, pinned: Number(j.pinned) || null };
 }
-export function setShowcase(userId, { on, panels } = {}) {
+export function setShowcase(userId, { on, panels, pinned } = {}) {
   const cur = showcaseOf(userId);
-  const next = { on: on === undefined ? cur.on : !!on, panels: { ...cur.panels } };
+  const next = { on: on === undefined ? cur.on : !!on, panels: { ...cur.panels }, pinned: cur.pinned };
+  // "On repeat": one record of theirs pinned to the profile (must be on their own wall); null unpins.
+  if (pinned !== undefined) {
+    if (pinned === null) next.pinned = null;
+    else {
+      const id = Number(pinned);
+      const mine = db.prepare('SELECT 1 FROM posts WHERE id = ? AND wall_user_id = ? AND is_spotlight = 0').get(id, userId) || db.prepare('SELECT 1 FROM post_joins WHERE post_id = ? AND user_id = ?').get(id, userId);
+      if (mine) next.pinned = id;
+    }
+  }
   for (const k of SHOWCASE_PANELS) if (panels && panels[k] !== undefined) next.panels[k] = !!panels[k];
   db.prepare('UPDATE users SET showcase = ? WHERE id = ?').run(JSON.stringify(next), userId);
   return next;
@@ -298,6 +307,23 @@ function shelfOf(ownerId, viewerId) {
   const labs = new Map();
   for (const l of db.prepare(`SELECT post_id, label_name FROM post_labels WHERE post_id IN (${q}) ORDER BY id`).all(...ids)) if (!labs.has(l.post_id)) labs.set(l.post_id, l.label_name);
   return rows.filter(r => posts.has(r.id)).map(r => { const p = posts.get(r.id); return { id: r.id, num: r.num, at: r.at, title: p.title, artist: arts.get(r.id) || '', label: labs.get(r.id) || '', cover: p.thumb_image || p.cover_image || null, live: p.post_type === 'livemix' }; });
+}
+// The record pinned under "On repeat": the post's own words (notes) go with it.
+function pinnedOf(postId) {
+  if (!postId) return null;
+  const p = db.prepare('SELECT id, title, year, notes, cover_image, thumb_image FROM posts WHERE id = ? AND is_spotlight = 0').get(postId);
+  if (!p) return null;
+  const artist = db.prepare('SELECT artist_name FROM post_artists WHERE post_id = ? ORDER BY id LIMIT 1').get(postId)?.artist_name || '';
+  const label = db.prepare('SELECT label_name FROM post_labels WHERE post_id = ? ORDER BY id LIMIT 1').get(postId)?.label_name || '';
+  return { postId: p.id, title: p.title, artist, label, year: p.year || null, quote: (p.notes || '').slice(0, 280), cover: p.thumb_image || p.cover_image || null };
+}
+// The tracks someone highlighted (the star on a card), newest first, with the record each is on.
+function highlightsOf(ownerId) {
+  return db.prepare(`SELECT t.id AS track_id, t.title, t.position, p.id AS post_id, p.title AS record, p.cover_image, p.thumb_image,
+      (SELECT artist_name FROM post_artists a WHERE a.post_id = p.id ORDER BY a.id LIMIT 1) AS artist
+    FROM track_highlights h JOIN post_tracks t ON t.id = h.post_track_id JOIN posts p ON p.id = t.post_id
+    WHERE h.user_id = ? AND p.is_spotlight = 0 ORDER BY h.created_at DESC, t.id DESC LIMIT 60`).all(ownerId)
+    .map(r => ({ trackId: r.track_id, title: r.title, position: r.position, postId: r.post_id, record: r.record, artist: r.artist || '', cover: r.thumb_image || r.cover_image || null }));
 }
 export function profileOf(ownerId, viewerId) {
   const u = db.prepare('SELECT id, username, bio, created_at FROM users WHERE id = ?').get(ownerId);
@@ -339,7 +365,7 @@ export function profileOf(ownerId, viewerId) {
   // The showcase box: the owner sees every panel with their choices; a visitor gets only what is shown.
   const sc = showcaseOf(ownerId);
   out.showcase = sc;
-  if (own || sc.on) out.shelf = shelfOf(ownerId, viewerId);
+  if (own || sc.on) { out.shelf = shelfOf(ownerId, viewerId); out.highlights = highlightsOf(ownerId); out.pinned = pinnedOf(sc.pinned); }
   if (own) {
     out.allPlaylists = db.prepare('SELECT * FROM playlists WHERE owner_id = ? ORDER BY is_default DESC, created_at').all(ownerId).map(playlistRow);
     out.private = {

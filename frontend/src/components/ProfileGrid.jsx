@@ -19,7 +19,7 @@ const profileApi = {
 }
 
 const MONO = "'IBM Plex Mono', ui-monospace, monospace"
-const PANELS = [['recent', 'Latest posts'], ['shelf', 'Shelf']]
+const PANELS = [['recent', 'Latest posts'], ['shelf', 'Shelf'], ['hl', 'Highlights'], ['pin', 'On repeat']]
 const ROTATE_MS = 7000
 
 function Cover({ src, size, radius = 10 }) {
@@ -32,18 +32,23 @@ function Showcase({ p, owner, jump, refresh }) {
   const [paused, setPaused] = useState(false)
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
-  const sc = p.showcase || { on: true, panels: { recent: true, shelf: true } }
+  const sc = p.showcase || { on: true, panels: { recent: true, shelf: true, hl: true, pin: true } }
   const shelf = p.shelf || []
-  const visible = PANELS.filter(([k]) => owner || sc.panels[k])
+  const hls = p.highlights || []
+  const pinned = p.pinned
+  const [picking, setPicking] = useState(false)
+  // A panel with nothing to show is left out for visitors (On repeat before anything is pinned).
+  const shown = k => sc.panels[k] && (k !== 'pin' || !!pinned)
+  const visible = PANELS.filter(([k]) => owner || shown(k))
   const cur = visible.some(([k]) => k === panel) ? panel : visible[0]?.[0]
   const typing = q !== ''
   // The scroll-through: one timer per panel shown (restarts when the panel changes or hold ends); hovering holds it.
   useEffect(() => {
-    const live = PANELS.filter(([k]) => sc.panels[k])
+    const live = PANELS.filter(([k]) => shown(k))
     if (!auto || paused || typing || live.length < 2) return
     const t = setTimeout(() => { const i = live.findIndex(([k]) => k === cur); setPanel(live[(i + 1) % live.length][0]) }, ROTATE_MS)
     return () => clearTimeout(t)
-  }, [auto, paused, typing, cur, sc.panels.recent, sc.panels.shelf]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [auto, paused, typing, cur, sc.panels.recent, sc.panels.shelf, sc.panels.hl, sc.panels.pin, !!pinned]) // eslint-disable-line react-hooks/exhaustive-deps
   async function save(patch) {
     setBusy(true)
     try { await profileApi.showcase(patch); await refresh() } catch (err) { window.alert(err.message) }
@@ -63,7 +68,7 @@ function Showcase({ p, owner, jump, refresh }) {
         ))}
       </div>
       <div aria-hidden="true" style={{ height: 3, borderRadius: 2, background: 'color-mix(in srgb, currentColor 16%, transparent)', margin: '0 0 12px', overflow: 'hidden' }}>
-        {auto && !typing && PANELS.filter(([k]) => sc.panels[k]).length > 1 && <div key={cur} style={{ height: '100%', background: 'currentColor', animation: `lnv-prog ${ROTATE_MS}ms linear forwards`, animationPlayState: paused ? 'paused' : 'running' }} />}
+        {auto && !typing && PANELS.filter(([k]) => shown(k)).length > 1 && <div key={cur} style={{ height: '100%', background: 'currentColor', animation: `lnv-prog ${ROTATE_MS}ms linear forwards`, animationPlayState: paused ? 'paused' : 'running' }} />}
       </div>
       <style>{'@keyframes lnv-prog{from{width:0}to{width:100%}}'}</style>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none' }}>
@@ -79,6 +84,45 @@ function Showcase({ p, owner, jump, refresh }) {
               <span style={{ fontFamily: MONO, fontSize: 12, opacity: 0.6 }}>№ {x.num}</span>
             </button>
           )))}
+        {cur === 'hl' && (hls.length === 0
+          ? <div style={{ fontSize: 15, opacity: 0.65 }}>{owner ? 'Tracks you highlight with the star on a post show here.' : 'No highlights yet.'}</div>
+          : hls.map(x => (
+            <button key={x.trackId} onClick={() => jump?.(x.postId)} style={{ display: 'flex', alignItems: 'center', gap: 14, width: '100%', padding: '8px 12px', borderRadius: 12, background: 'none', border: 0, color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
+              <Cover src={x.cover} size={40} radius={8} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.title}</span>
+                <span style={{ display: 'block', fontSize: 13, opacity: 0.65, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[x.artist, x.record].filter(Boolean).join(' · ')}</span>
+              </span>
+              {x.position && <span style={{ fontFamily: MONO, fontSize: 12, opacity: 0.6 }}>{x.position}</span>}
+            </button>
+          )))}
+        {cur === 'pin' && (picking || !pinned
+          ? (shelf.length === 0
+            ? <div style={{ fontSize: 15, opacity: 0.65 }}>Post a record, then pin the one you want everyone to hear first.</div>
+            : <>
+              <div style={{ fontSize: 15, marginBottom: 12, opacity: 0.8 }}>Pick the record to pin to the top of your profile{pinned ? <> · <button onClick={() => setPicking(false)} style={link}>Cancel</button></> : ''}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 12 }}>
+                {shelf.slice(0, 36).map(x => (
+                  <button key={x.id} disabled={busy} onClick={async () => { await save({ pinned: x.id }); setPicking(false) }} title={`Pin ${x.title}`} aria-label={`Pin ${x.title}`}
+                    style={{ aspectRatio: '1', border: 0, padding: 0, borderRadius: 10, cursor: 'pointer', background: x.cover ? `var(--theme-dark2) center/cover no-repeat url("${x.cover}")` : 'var(--theme-dark2)' }} />
+                ))}
+              </div>
+            </>)
+          : <div style={{ display: 'flex', gap: 22, alignItems: 'flex-start' }}>
+            <button onClick={() => jump?.(pinned.postId)} aria-label={`Jump to ${pinned.title}`} style={{ border: 0, padding: 0, flex: 'none', width: 190, height: 190, borderRadius: 12, cursor: 'pointer', background: pinned.cover ? `var(--theme-dark2) center/cover no-repeat url("${pinned.cover}")` : 'var(--theme-dark2)' }} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontFamily: MONO, fontSize: 11, letterSpacing: '0.14em', textTransform: 'uppercase', opacity: 0.6 }}>{owner ? 'You pinned this' : 'Pinned'}</div>
+              <div style={{ fontSize: 32, fontWeight: 700, letterSpacing: '-0.03em', lineHeight: 1, margin: '8px 0 6px' }}>{pinned.title}</div>
+              <div style={{ fontSize: 17 }}>{pinned.artist}</div>
+              <div style={{ fontSize: 14, opacity: 0.65, marginTop: 2 }}>{[pinned.label, pinned.year].filter(Boolean).join(' · ')}</div>
+              {pinned.quote && <div style={{ fontSize: 15, lineHeight: 1.45, marginTop: 14, opacity: 0.8 }}>“{pinned.quote}”</div>}
+              <div style={{ marginTop: 14, display: 'flex', gap: 22 }}>
+                <button onClick={() => jump?.(pinned.postId)} style={link}>Open post</button>
+                {owner && <button onClick={() => setPicking(true)} style={link}>Change pinned record</button>}
+                {owner && <button disabled={busy} onClick={() => save({ pinned: null })} style={link}>Unpin</button>}
+              </div>
+            </div>
+          </div>)}
         {cur === 'shelf' && (shelf.length === 0
           ? <div style={{ fontSize: 15, opacity: 0.65 }}>{owner ? 'Your shelf fills as you post.' : 'Nothing posted yet.'}</div>
           : <>
@@ -126,7 +170,7 @@ function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide }) {
 export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, commonSection, labels, artists, channels, playlists, follows, followers, jump }) {
   const qc = useQueryClient()
   const refresh = () => qc.invalidateQueries({ queryKey: ['wall', username, 'profile'] })
-  const sc = p.showcase || { on: true, panels: { recent: true, shelf: true } }
+  const sc = p.showcase || { on: true, panels: { recent: true, shelf: true, hl: true, pin: true } }
   const showShowcase = owner || (sc.on && PANELS.some(([k]) => sc.panels[k]) && (p.shelf || []).length > 0)
   const [open, setOpen] = useState(showShowcase ? 'show' : 'fav')
   const fav = (labels || artists || channels) ? true : false
