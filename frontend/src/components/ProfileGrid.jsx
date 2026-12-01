@@ -74,6 +74,8 @@ function useBesideDrawer(ref, closeDrawer) {
 }
 
 // The grow / shrink of the boxes (gabriel, 1 Dec 2026: slower, with more weight): a slow start and a soft landing, and the contents fade in after the box has opened.
+// Muted scrollbar: a thin thumb in a faint tint of the text colour, no track.
+const SBC = 'color-mix(in srgb, currentColor 14%, transparent) transparent'
 const GROW = 'flex .75s cubic-bezier(.65, 0, .2, 1)'
 const FADE_IN = 'lnv-grow-in .5s ease-out .3s both'
 const OPEN_DELAY_MS = 110 // the pointer has to rest on a box a moment before it opens, so skimming across the grid doesn't flicker it
@@ -131,7 +133,7 @@ function ShelfPanel({ postId, leaving, onGone, onClose, jump }) {
                 : <div style={{ fontSize: 14, opacity: 0.8, padding: 10 }}>This link can’t play inside the shelf. {t.url && <a href={t.url} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>Open it on its own site ↗</a>}</div>}
             </div>
             {tracks.length > 1 && (
-              <div data-inner-scroll style={{ marginTop: 8, maxHeight: 132, overflowY: 'auto', scrollbarWidth: 'thin', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0 14px' }}>
+              <div data-inner-scroll style={{ marginTop: 8, maxHeight: 132, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: SBC, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0 14px' }}>
                 {tracks.map((x, n) => (
                   <button key={x.url + n} onClick={() => setI(n)} style={{ display: 'flex', gap: 10, alignItems: 'baseline', padding: '5px 8px', borderRadius: 8, border: 0, background: n === i ? 'color-mix(in srgb, var(--theme-accent) 18%, transparent)' : 'none', color: 'inherit', textAlign: 'left', cursor: 'pointer', fontSize: 14 }}>
                     <span style={{ fontFamily: MONO, fontSize: 11, opacity: 0.6, minWidth: 22 }}>{n === i ? '▶' : x.position || n + 1}</span>
@@ -172,10 +174,12 @@ function Cover({ src, size, radius = 10 }) {
   return <span aria-hidden="true" style={{ display: 'block', width: size, height: size, flex: 'none', borderRadius: radius, background: src ? `var(--theme-dark2) center/cover no-repeat url("${src}")` : 'var(--theme-dark2)' }} />
 }
 
-function Showcase({ p, owner, jump, refresh }) {
+function Showcase({ p, owner, jump, refresh, onPlaying }) {
   const { openD3 } = useLayout() || {}
   const [playing, setPlaying] = useState(null) // the record whose player is open in the shelf
   const [leave, setLeave] = useState(false)
+  // While a player is open the other boxes stop opening on hover (they need a click).
+  useEffect(() => { onPlaying?.(!!playing); return () => onPlaying?.(false) }, [playing, onPlaying])
   const [panel, setPanel] = useState('shelf')
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
@@ -206,7 +210,7 @@ function Showcase({ p, owner, jump, refresh }) {
         ))}
       </div>
       <div style={{ height: 1, background: 'color-mix(in srgb, currentColor 16%, transparent)', margin: '0 0 12px' }} />
-      <div data-inner-scroll style={{ flex: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'thin' }}>
+      <div data-inner-scroll style={{ flex: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: SBC }}>
         {cur === 'hl' && (hls.length === 0
           ? <div style={{ fontSize: 15, opacity: 0.65 }}>{owner ? 'Tracks you highlight with the star on a post show here.' : 'No highlights yet.'}</div>
           : hls.map(x => (
@@ -284,7 +288,7 @@ function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, click
           <div style={{ fontSize: 64, fontWeight: 200, lineHeight: 0.9, letterSpacing: '-0.05em', marginTop: 18, animation: FADE_IN }}>{String(count).padStart(2, '0')}</div>
           <div style={{ fontFamily: MONO, fontSize: 12, opacity: 0.6, marginTop: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', animation: FADE_IN }}>{teaser}</div>
         </>}
-        {open && <div data-inner-scroll style={{ flex: 1, minHeight: 0, marginTop: 14, overflowY: 'auto', scrollbarWidth: 'thin', display: 'flex', flexDirection: 'column', animation: FADE_IN }}>{children}</div>}
+        {open && <div data-inner-scroll style={{ flex: 1, minHeight: 0, marginTop: 14, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: SBC, display: 'flex', flexDirection: 'column', animation: FADE_IN }}>{children}</div>}
       </Blk>
     </div>
   )
@@ -298,11 +302,12 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
   const refresh = () => qc.invalidateQueries({ queryKey: ['wall', username, 'profile'] })
   const sc = p.showcase || { on: true, panels: { recent: true, shelf: true, hl: true, repeat: true } }
   const showShowcase = owner || (sc.on && PANELS.some(([k]) => sc.panels[k]) && (p.shelf || []).length > 0)
+  const [lock, setLock] = useState(false)
   const [open, setOpen] = useState(showShowcase ? 'show' : 'fav')
   const fav = (labels || artists || channels) ? true : false
   const boxes = [
     showShowcase && { k: 'show', bg: tone('accent'), title: owner ? 'Your shelf' : 'Their shelf', count: (p.shelf || []).length, teaser: (p.shelf || []).slice(0, 2).map(x => x.title).join(' · ') || 'nothing yet', wide: 4.2,
-      body: <Showcase p={p} owner={owner} jump={jump} refresh={refresh} /> },
+      body: <Showcase p={p} owner={owner} jump={jump} refresh={refresh} onPlaying={setLock} /> },
     fav && { k: 'fav', clickOnly: true, bg: tone('light2'), title: 'Labels, artists, channels', count: p.labels.length + p.artists.length + (p.channels || []).length, teaser: `${p.labels.filter(x => x.favourite).length + p.artists.filter(x => x.favourite).length + (p.channels || []).length} favourites`,
       body: <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>{labels}{artists}{channels}</div> },
     playlists && { k: 'pl', clickOnly: true, bg: tone('dark3'), title: 'Playlists', count: owner ? (p.allPlaylists || []).length : p.playlists.length, teaser: owner ? `${p.playlists.length} on your profile` : 'listen', body: playlists },
@@ -315,7 +320,7 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
   const r1 = boxes.slice(0, 3), r2 = boxes.slice(3)
   const row = list => (
     <div style={{ display: 'flex', gap: 8, flex: list.some(b => b.k === cur) ? 3.4 : 1, minHeight: 0, transition: GROW }}>
-      {list.map(b => <GrowBox key={b.k} bg={b.bg} title={b.title} count={b.count} teaser={b.teaser} wide={b.wide} clickOnly={b.clickOnly} open={b.k === cur} onOpen={() => setOpen(b.k)}>{b.body}</GrowBox>)}
+      {list.map(b => <GrowBox key={b.k} bg={b.bg} title={b.title} count={b.count} teaser={b.teaser} wide={b.wide} clickOnly={b.clickOnly || lock} open={b.k === cur} onOpen={() => setOpen(b.k)}>{b.body}</GrowBox>)}
     </div>
   )
   return (
