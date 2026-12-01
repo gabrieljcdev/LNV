@@ -9,6 +9,7 @@ import { AddToPlaylistButton } from './Collect'
 import TrackPlayer from './TrackPlayer'
 import { playableTracks } from '../lib/collections'
 import { queue, queueEmbed } from '../lib/queue'
+import { toEmbedSrc } from '../lib/embeds'
 import { useLayout } from '../context/LayoutContext'
 import { Blk } from './Blocks'
 
@@ -108,7 +109,8 @@ function ShelfPanel({ postId, leaving, onGone, onClose, jump }) {
   }, [on])
   const tracks = post ? playableTracks(post) : []
   const t = tracks[i]
-  const embed = t ? queueEmbed(t) : null
+  // The queue's players are YouTube, SoundCloud, Mixcloud and Bandcamp; Spotify (and Deezer, Apple) come from the feed's embed list.
+  const embed = t ? (queueEmbed(t) || (toEmbedSrc(t.url) ? { src: toEmbedSrc(t.url), h: 152 } : null)) : null
   const artist = post?.artists?.[0]?.artist_name || post?.artists?.[0]?.name || ''
   const link = { background: 'none', border: 0, padding: 0, color: 'inherit', font: 'inherit', fontSize: 14, fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: 4, cursor: 'pointer' }
   return (
