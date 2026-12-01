@@ -1,3 +1,4 @@
+import { RecordDrawer } from './RecordDrawer';
 import { useEffect, useState, lazy, Suspense } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { prefetchDrawers } from '../lib/drawerPrefetch';
@@ -37,6 +38,8 @@ const COMPONENTS = {
   notifications: (props) => <NotificationsDrawer {...props} />,
   walls:   (props) => <WallsDrawer {...props} />,
   playlists: (props) => <PlaylistsDrawer {...props} />,
+  // One record opened as a playlist (the profile shelf's covers).
+  record: (props) => <RecordDrawer {...props} />,
   logs:    (props) => <><DrawerHead title="Activity" count="" /><DrawerBody><Logs {...props} /></DrawerBody></>,
   files:   (props) => <><DrawerHead title="Files" count="" /><DrawerBody><FilesPage {...props} /></DrawerBody></>,
 };

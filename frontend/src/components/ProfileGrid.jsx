@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { authHeaders, isLoggedIn } from '../lib/auth'
 import { AddToPlaylistButton } from './Collect'
+import { useLayout } from '../context/LayoutContext'
 import { Blk } from './Blocks'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
@@ -52,7 +53,7 @@ const PANELS = [['shelf', 'Shelf'], ['hl', 'Highlights'], ['pin', 'On repeat']]
 const ROTATE_MS = 7000
 
 // A shelf cover: click to jump to the post; hover for its title and an "Add to" (the post is fetched when the pointer arrives, so the add menu has its tracks).
-function ShelfTile({ x, jump }) {
+function ShelfTile({ x, open }) {
   const [near, setNear] = useState(false)
   const { data: full } = useQuery({
     queryKey: ['post', x.id], enabled: near && isLoggedIn(), staleTime: 5 * 60_000,
@@ -61,7 +62,7 @@ function ShelfTile({ x, jump }) {
   return (
     <div className="lnv-shelf-k" onMouseEnter={() => setNear(true)} onFocus={() => setNear(true)}
       style={{ position: 'relative', aspectRatio: '1', borderRadius: 10, overflow: 'hidden', background: x.cover ? `var(--theme-dark2) center/cover no-repeat url("${x.cover}")` : 'var(--theme-dark2)', color: '#fff' }}>
-      <button onClick={() => jump?.(x.id)} title={`${x.title}${x.artist ? ' · ' + x.artist : ''}`} aria-label={`Jump to ${x.title}`} style={{ position: 'absolute', inset: 0, border: 0, padding: 0, background: 'none', cursor: 'pointer' }} />
+      <button onClick={() => open?.(x.id)} title={`${x.title}${x.artist ? ' · ' + x.artist : ''}`} aria-label={`Open ${x.title} as a playlist`} style={{ position: 'absolute', inset: 0, border: 0, padding: 0, background: 'none', cursor: 'pointer' }} />
       <span className="lnv-shelf-t" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '22px 8px 7px', background: 'linear-gradient(transparent, rgba(0,0,0,.78))', fontSize: 12, fontWeight: 600, lineHeight: 1.15, textAlign: 'left', pointerEvents: 'none' }}>{x.title}</span>
       {isLoggedIn() && !x.live && (
         <span className="lnv-shelf-t" style={{ position: 'absolute', top: 6, right: 6, borderRadius: 99, background: 'rgba(0,0,0,.72)', padding: '3px 10px', fontSize: 12 }}>
@@ -77,6 +78,7 @@ function Cover({ src, size, radius = 10 }) {
 }
 
 function Showcase({ p, owner, jump, refresh }) {
+  const { openD3 } = useLayout() || {}
   const [panel, setPanel] = useState('shelf')
   const [auto, setAuto] = useState(true)
   const [paused, setPaused] = useState(false)
@@ -169,7 +171,7 @@ function Showcase({ p, owner, jump, refresh }) {
               <span style={{ fontFamily: MONO, fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', opacity: 0.6, marginLeft: 'auto' }}>Newest first · {rows.length} of {shelf.length}</span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 12 }}>
-              {rows.map(x => <ShelfTile key={x.id} x={x} jump={jump} />)}
+              {rows.map(x => <ShelfTile key={x.id} x={x} open={id => openD3?.('record', { postId: id })} />)}
               {rows.length === 0 && <div style={{ gridColumn: '1 / -1', fontSize: 15, opacity: 0.65 }}>Nothing matches.</div>}
             </div>
             <style>{'.lnv-shelf-t{opacity:0;transition:opacity .15s}.lnv-shelf-k:hover .lnv-shelf-t,.lnv-shelf-k:focus-within .lnv-shelf-t{opacity:1}.lnv-shelf-k:hover{outline:3px solid var(--theme-accent);outline-offset:-3px}'}</style>
