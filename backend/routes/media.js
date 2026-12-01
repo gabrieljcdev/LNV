@@ -1,9 +1,11 @@
 import express from 'express';
+import { watchCache } from '../services/memoryWatch.js';
 import fetch from 'node-fetch';
 import { searchDiscogs, searchDiscogsBarcode, getRelease, getArtistReleases, getLabelReleases, resolveDiscogsUrl, catalogueCandidates } from '../services/discogsService.js';
 import { getChannelUploads, extractVideoId, channelsWithVerdicts } from '../services/youtubeService.js';
 import { spotifyConfigured, spotifyAlbum, spotifyTrack, spotifyBarcodeFor } from '../services/spotifyService.js';
 import { lastfmGenres } from '../services/lastfmService.js';
+import { djDiscogs } from '../services/djProfile.js';
 import { genresFromTags, parseSoundCloudTags } from '../services/genreTags.js';
 
 const router = express.Router();
@@ -175,15 +177,26 @@ function detectPostType({ platform, duration, title = '', tags = [], description
   if (tracks.length >= 6) return 'album';
   if (catNo && tracks.length <= 2) return 'single'; // catNo alone = single only if very few tracks
 
-  let score = 0;
-  const t = (title + ' ' + tags.join(' ') + ' ' + description).toLowerCase();
+  // Only the title says what this is. Tags and descriptions are uploader spam
+  // ("half of where you live", "We don't own the rights...") and made plain
+  // tracks from re-upload channels read as sets.
+  const lowTitle = title.toLowerCase();
+  const setWord = /\b(live|mix|dj.?set|podcast|session|b2b|boiler.?room|fabric|berghain|hor)\b/;
+  // "(Fort Romeau Remix)", "Official Audio": released music, however long.
+  const trackTitle = /\b(re-?mix|rework|edit|dub|vip|official (audio|video|music video)|lyric video|visuali[sz]er)\b/.test(lowTitle)
+    && !/\b(live|dj.?set|b2b|podcast|session)\b/.test(lowTitle);
 
+  let score = 0;
   if (duration > 1800) score += 2;  // >30min
   if (duration > 3600) score += 1;  // >60min bonus
-  if (/\b(live|mix|dj.?set|podcast|session|b2b|boiler.?room|fabric|berghain|hor|h.r)\b/.test(t)) score += 2;
-  if (/\bat\b/.test(title.toLowerCase())) score += 1;
-  if (KNOWN_CHANNELS.some(c => title.includes(c) || description.includes(c))) score += 3;
-  if (duration < 900 && !/(mix|set|live)/i.test(t)) score -= 3;  // <15min, no mix keyword
+  if (setWord.test(lowTitle)) score += 2;
+  if (/\bat\b/.test(lowTitle)) score += 1;
+  const channelHit = KNOWN_CHANNELS.some(c => new RegExp(`(^|[^\\p{L}\\p{N}])${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'iu').test(title));
+  if (channelHit) score += 3;
+  if (duration && duration < 900 && !setWord.test(lowTitle)) score -= 3;  // <15min, no set word
+  if (trackTitle) score -= 3;
+  // "Full Album" / "Full EP" uploads are long but are releases, not sets.
+  if (/\bfull (album|ep|lp)\b/.test(lowTitle) && !/\b(live|dj.?set|b2b|session)\b/.test(lowTitle)) return 'album';
 
   if (score >= 2) return 'livemix';
   if (tracks.length >= 6) return 'album';
@@ -937,6 +950,7 @@ const FALLBACK_TIMEOUT_MS = 6000;
 // Small in-process memo: the same link is often pasted twice in a row
 // (fetch, edit, fetch again). Discogs calls have their own SQLite cache.
 const memo = new Map();
+watchCache('link lookups memo', () => memo.size);
 async function memoised(key, fn, ttlMs = 6 * 3600e3) {
   const hit = memo.get(key);
   if (hit && Date.now() - hit.t < ttlMs) return hit.v;
@@ -1774,6 +1788,44 @@ async function resolveMixcloud(url) {
   };
 }
 
+// ─── NTS ──────────────────────────────────────────────────────────────────────
+// NTS's own API names the episode, its cover, tracklist and where it can be played (Mixcloud, else SoundCloud), so the
+// post's stream link is that playable one and the existing embeds take it from there.
+
+async function resolveNTS(url) {
+  const m = new URL(url).pathname.match(/^\/shows\/([^/]+)\/episodes\/([^/?#]+)/);
+  if (!m) throw new Error('Paste an NTS episode link (nts.live/shows/…/episodes/…)');
+  const r = await fetch(`https://www.nts.live/api/v2/shows/${m[1]}/episodes/${m[2]}`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+  if (!r.ok) throw new Error('NTS episode not found');
+  const d = await r.json();
+  const sc = (d.audio_sources || []).find(a => a.source === 'soundcloud')?.url?.split('?')[0];
+  const playable = d.mixcloud || sc || null;
+  const tracks = (d.embeds?.tracklist?.results || []).map(t => ({
+    title: `${t.artist || ''} - ${t.title || ''}`.trim().replace(/^-\s*/, ''),
+    position: t.offset != null ? String(t.offset) : '',
+    duration: t.duration || '',
+  }));
+  const show = m[1].replace(/-/g, ' ');
+  return {
+    platform: 'nts',
+    detected_type: 'livemix',
+    stream_url: playable || url,
+    embed_url: null,
+    cover_image: d.media?.picture_large || d.media?.background_large || null,
+    year: d.broadcast ? Number(d.broadcast.slice(0, 4)) : null,
+    tracks,
+    artists: [],
+    artist: show,
+    channel: 'NTS',
+    title: d.name || show,
+    label: '',
+    catNo: '',
+    genres: (d.genres || []).map(g => g.value).filter(Boolean).length ? d.genres.map(g => g.value) : ['Electronic'],
+    discogs_id: null,
+    source: 'platform',
+  };
+}
+
 // ─── Deezer ───────────────────────────────────────────────────────────────────
 // Public API, no key. A track gives its album id; the album gives label, UPC
 // barcode, record_type (album/ep/single), genres and the tracklist.
@@ -2141,6 +2193,7 @@ function detectPlatform(url) {
   if (/bandcamp\.com/.test(url)) return 'bandcamp';
   if (/open\.spotify\.com/.test(url)) return 'spotify';
   if (/mixcloud\.com/.test(url)) return 'mixcloud';
+  if (/(^|\/\/)(www\.)?nts\.live\//.test(url)) return 'nts';
   if (/deezer\.com/.test(url)) return 'deezer';
   if (/music\.apple\.com/.test(url)) return 'applemusic';
   if (/tidal\.com/.test(url)) return 'tidal';
@@ -2168,6 +2221,7 @@ router.get('/resolve', async (req, res) => {
       case 'bandcamp':    result = await resolveBandcamp(url);    break;
       case 'spotify':     result = await resolveSpotify(url);     break;
       case 'mixcloud':    result = await resolveMixcloud(url);    break;
+      case 'nts':         result = await resolveNTS(url);         break;
       case 'deezer':      result = await resolveDeezer(url);      break;
       case 'applemusic':  result = await resolveAppleMusic(url);  break;
       case 'tidal':       result = await resolveTidal(url);       break;
@@ -2181,7 +2235,17 @@ router.get('/resolve', async (req, res) => {
     // No Discogs release: cross-check other catalogues, try Discogs again
     // with what they found, else fill the blanks and attach artist/label ids.
     await resolveWithFallback(result);
+    // No Discogs release but the platform named the album a track is on: the post carries the album's title.
+    if (!result.discogs_id && result._search?.kind === 'track' && result._search.album && result.detected_type !== 'livemix') result.title = stripReleaseSuffix(result._search.album);
     delete result._search;
+    // A live set never gets a Discogs release, but its DJ can be matched to ONE Discogs artist (exactly one of that exact name, never a guess): the id is saved
+    // on the post, so the artist drawer has the discography and labels (services/djProfile.js).
+    if (result?.detected_type === 'livemix' && result.artists?.length && !result.artists[0].id) {
+      try {
+        const dj = await djDiscogs(result.artists[0].name);
+        if (dj.id) result.artists = result.artists.map((a, i) => (i === 0 ? { ...a, id: dj.id } : a));
+      } catch { /* the set still posts without it */ }
+    }
 
     // ── Attach real Discogs artist/label ids ────────────────────────────────
     // One place for all twelve platforms. Whenever a resolver landed on a
@@ -2230,6 +2294,10 @@ router.get('/resolve', async (req, res) => {
         result.label = result.label || relLabel.name || '';
         result.catNo = result.catNo || relLabel.catno || '';
       }
+
+      // A pasted track posts as its record, not as the track's name: the
+      // highlight marks the track (gabriel, 2026-10-24).
+      if (matchedTrack && rel?.title) result.title = rel.title;
 
       // The pasted link IS the stream for its own track — don't leave that
       // row blank in the tracklist.
