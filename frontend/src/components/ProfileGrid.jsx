@@ -192,14 +192,14 @@ function Showcase({ p, owner, jump, refresh }) {
 }
 
 // A box that grows. `body` shows when open; closed it shows the count and a one-line teaser.
-function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide }) {
+function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, clickOnly }) {
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
   const soon = () => { clearTimeout(timer.current); timer.current = setTimeout(onOpen, OPEN_DELAY_MS) }
   const now = () => { clearTimeout(timer.current); onOpen() }
   return (
-    <div onMouseEnter={soon} onMouseLeave={() => clearTimeout(timer.current)} onFocus={now} onClick={now} tabIndex={0}
-      style={{ flex: open ? (wide || 3.4) : 1, minWidth: 0, minHeight: 0, display: 'flex', transition: GROW, outline: 'none' }}>
+    <div onMouseEnter={clickOnly ? undefined : soon} onMouseLeave={() => clearTimeout(timer.current)} onFocus={now} onClick={now} tabIndex={0}
+      style={{ flex: open ? (wide || 3.4) : 1, minWidth: 0, minHeight: 0, display: 'flex', transition: GROW, outline: 'none', cursor: clickOnly && !open ? 'pointer' : undefined }}>
       <Blk bg={bg} style={{ flex: 1, minWidth: 0, minHeight: 0, padding: '22px 24px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.01em' }}>{title}</div>
         {!open && <>
@@ -225,9 +225,9 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
   const boxes = [
     showShowcase && { k: 'show', bg: tone('accent'), title: owner ? 'Your shelf' : 'Their shelf', count: (p.shelf || []).length, teaser: (p.shelf || []).slice(0, 2).map(x => x.title).join(' · ') || 'nothing yet', wide: 4.2,
       body: <Showcase p={p} owner={owner} jump={jump} refresh={refresh} /> },
-    fav && { k: 'fav', bg: tone('light2'), title: 'Labels, artists, channels', count: p.labels.length + p.artists.length + (p.channels || []).length, teaser: `${p.labels.filter(x => x.favourite).length + p.artists.filter(x => x.favourite).length + (p.channels || []).length} favourites`,
+    fav && { k: 'fav', clickOnly: true, bg: tone('light2'), title: 'Labels, artists, channels', count: p.labels.length + p.artists.length + (p.channels || []).length, teaser: `${p.labels.filter(x => x.favourite).length + p.artists.filter(x => x.favourite).length + (p.channels || []).length} favourites`,
       body: <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>{labels}{artists}{channels}</div> },
-    playlists && { k: 'pl', bg: tone('dark3'), title: 'Playlists', count: owner ? (p.allPlaylists || []).length : p.playlists.length, teaser: owner ? `${p.playlists.length} on your profile` : 'listen', body: playlists },
+    playlists && { k: 'pl', clickOnly: true, bg: tone('dark3'), title: 'Playlists', count: owner ? (p.allPlaylists || []).length : p.playlists.length, teaser: owner ? `${p.playlists.length} on your profile` : 'listen', body: playlists },
     { k: 'fol', bg: tone('light1'), title: 'Following', count: p.follows.total, teaser: p.follows.names.slice(0, 2).join(', ') || 'nobody yet', body: follows },
     { k: 'fan', bg: tone('accent'), title: 'Followers', count: (p.followers || { total: 0 }).total, teaser: (p.followers?.names || []).slice(0, 2).join(', ') || 'nobody yet', body: followers },
     owner ? { k: 'me', bg: tone('showcase'), title: 'Only you see this', count: 3, teaser: 'hearts · replies · settings', body: ownerExtras }
@@ -237,7 +237,7 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
   const r1 = boxes.slice(0, 3), r2 = boxes.slice(3)
   const row = list => (
     <div style={{ display: 'flex', gap: 8, flex: list.some(b => b.k === cur) ? 3.4 : 1, minHeight: 0, transition: GROW }}>
-      {list.map(b => <GrowBox key={b.k} bg={b.bg} title={b.title} count={b.count} teaser={b.teaser} wide={b.wide} open={b.k === cur} onOpen={() => setOpen(b.k)}>{b.body}</GrowBox>)}
+      {list.map(b => <GrowBox key={b.k} bg={b.bg} title={b.title} count={b.count} teaser={b.teaser} wide={b.wide} clickOnly={b.clickOnly} open={b.k === cur} onOpen={() => setOpen(b.k)}>{b.body}</GrowBox>)}
     </div>
   )
   return (
