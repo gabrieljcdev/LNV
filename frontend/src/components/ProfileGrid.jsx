@@ -6,6 +6,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { authHeaders, isLoggedIn } from '../lib/auth'
 import { AddToPlaylistButton } from './Collect'
+import TrackPlayer from './TrackPlayer'
+import { playableTracks } from '../lib/collections'
+import { queue, queueEmbed } from '../lib/queue'
 import { useLayout } from '../context/LayoutContext'
 import { Blk } from './Blocks'
 
@@ -78,8 +81,74 @@ const OPEN_DELAY_MS = 110 // the pointer has to rest on a box a moment before it
 const MONO = "'IBM Plex Mono', ui-monospace, monospace"
 const PANELS = [['shelf', 'Shelf'], ['hl', 'Highlights'], ['repeat', 'On repeat']]
 
+// The player that opens inside the shelf (gabriel, 1 Dec 2026): a full-width panel under the clicked cover's row; the rows below slide down to make room.
+// It plays the record's tracks in the page's own players (TrackPlayer: a started player stops every other one, so only one thing plays) and moves on when a track ends.
+function ShelfPanel({ postId, leaving, onGone, onClose, jump }) {
+  const [mounted, setMounted] = useState(false)
+  const on = mounted && !leaving // open once mounted (so it can grow in), closing as soon as it is asked to leave
+  const [i, setI] = useState(0)
+  const ref = useRef(null)
+  const { data: post } = useQuery({
+    queryKey: ['post', postId], staleTime: 5 * 60_000,
+    queryFn: async () => { const r = await fetch(`${API}/posts/${postId}`, { headers: authHeaders() }); if (!r.ok) throw new Error('post'); return r.json() },
+  })
+  useEffect(() => { queue.close() }, []) // the floating queue player gives way to this one
+  useEffect(() => { const f = requestAnimationFrame(() => setMounted(true)); return () => cancelAnimationFrame(f) }, [])
+  useEffect(() => {
+    if (!leaving) return undefined
+    const t = setTimeout(onGone, 650)
+    return () => clearTimeout(t)
+  }, [leaving]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!on) return undefined
+    const t = setTimeout(() => ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 400)
+    return () => clearTimeout(t)
+  }, [on])
+  const tracks = post ? playableTracks(post) : []
+  const t = tracks[i]
+  const embed = t ? queueEmbed(t) : null
+  const artist = post?.artists?.[0]?.artist_name || post?.artists?.[0]?.name || ''
+  const link = { background: 'none', border: 0, padding: 0, color: 'inherit', font: 'inherit', fontSize: 14, fontWeight: 500, textDecoration: 'underline', textUnderlineOffset: 4, cursor: 'pointer' }
+  return (
+    <div style={{ gridColumn: '1 / -1', display: 'grid', gridTemplateRows: on ? '1fr' : '0fr', transition: 'grid-template-rows .6s cubic-bezier(.65, 0, .2, 1), opacity .5s', opacity: on ? 1 : 0 }}>
+      <div ref={ref} style={{ overflow: 'hidden', minHeight: 0 }}>
+        <div style={{ display: 'flex', gap: 18, padding: 16, borderRadius: 14, background: 'color-mix(in srgb, currentColor 9%, transparent)', alignItems: 'flex-start' }}>
+          <span aria-hidden="true" style={{ flex: 'none', width: 120, height: 120, borderRadius: 10, background: post?.thumb_image || post?.cover_image ? `var(--theme-dark2) center/cover no-repeat url("${post.thumb_image || post.cover_image}")` : 'var(--theme-dark2)' }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{post?.title || '…'}</div>
+                <div style={{ fontSize: 14, opacity: 0.7 }}>{[artist, post?.year].filter(Boolean).join(' · ')}</div>
+              </div>
+              {post && <button onClick={() => jump?.(post.id)} style={link}>Open post</button>}
+              {post && isLoggedIn() && <AddToPlaylistButton post={post} label="+ Add to" up={false} align="right" style={{ color: 'inherit', fontSize: 14, fontWeight: 500 }} />}
+              <button onClick={onClose} aria-label="Close the player" style={{ ...link, textDecoration: 'none', fontSize: 20, lineHeight: 1 }}>×</button>
+            </div>
+            <div style={{ marginTop: 10, borderRadius: 10, overflow: 'hidden', height: embed ? Math.max(embed.h, 84) : 'auto', background: embed ? 'var(--theme-dark2)' : 'none' }}>
+              {!post ? <div style={{ fontSize: 14, opacity: 0.6 }}>Loading…</div>
+                : !t ? <div style={{ fontSize: 14, opacity: 0.7 }}>No playable track on this record yet. Open the post to add a link.</div>
+                : embed ? <TrackPlayer key={embed.src} src={embed.src} title={t.title} autoplay onEnded={() => setI(n => (n + 1 < tracks.length ? n + 1 : n))} />
+                : <div style={{ fontSize: 14, opacity: 0.8, padding: 10 }}>This link can’t play inside the shelf. {t.url && <a href={t.url} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>Open it on its own site ↗</a>}</div>}
+            </div>
+            {tracks.length > 1 && (
+              <div data-inner-scroll style={{ marginTop: 8, maxHeight: 132, overflowY: 'auto', scrollbarWidth: 'thin', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0 14px' }}>
+                {tracks.map((x, n) => (
+                  <button key={x.url + n} onClick={() => setI(n)} style={{ display: 'flex', gap: 10, alignItems: 'baseline', padding: '5px 8px', borderRadius: 8, border: 0, background: n === i ? 'color-mix(in srgb, var(--theme-accent) 18%, transparent)' : 'none', color: 'inherit', textAlign: 'left', cursor: 'pointer', fontSize: 14 }}>
+                    <span style={{ fontFamily: MONO, fontSize: 11, opacity: 0.6, minWidth: 22 }}>{n === i ? '▶' : x.position || n + 1}</span>
+                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.title}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // A shelf cover: click to jump to the post; hover for its title and an "Add to" (the post is fetched when the pointer arrives, so the add menu has its tracks).
-function ShelfTile({ x, open }) {
+function ShelfTile({ x, open, selected }) {
   const [near, setNear] = useState(false)
   const { data: full } = useQuery({
     queryKey: ['post', x.id], enabled: near && isLoggedIn(), staleTime: 5 * 60_000,
@@ -87,8 +156,8 @@ function ShelfTile({ x, open }) {
   })
   return (
     <div className="lnv-shelf-k" onMouseEnter={() => setNear(true)} onFocus={() => setNear(true)}
-      style={{ position: 'relative', aspectRatio: '1', borderRadius: 10, overflow: 'hidden', background: x.cover ? `var(--theme-dark2) center/cover no-repeat url("${x.cover}")` : 'var(--theme-dark2)', color: '#fff' }}>
-      <button onClick={() => open?.(x.id)} title={`${x.title}${x.artist ? ' · ' + x.artist : ''}`} aria-label={`Open ${x.title} as a playlist`} style={{ position: 'absolute', inset: 0, border: 0, padding: 0, background: 'none', cursor: 'pointer' }} />
+      style={{ position: 'relative', aspectRatio: '1', borderRadius: 10, overflow: 'hidden', outline: selected ? '3px solid var(--theme-accent)' : undefined, outlineOffset: -3, background: x.cover ? `var(--theme-dark2) center/cover no-repeat url("${x.cover}")` : 'var(--theme-dark2)', color: '#fff' }}>
+      <button onClick={() => open?.(x.id)} title={`${x.title}${x.artist ? ' · ' + x.artist : ''}`} aria-label={`Play ${x.title}`} style={{ position: 'absolute', inset: 0, border: 0, padding: 0, background: 'none', cursor: 'pointer' }} />
       <span className="lnv-shelf-t" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '22px 8px 7px', background: 'linear-gradient(transparent, rgba(0,0,0,.78))', fontSize: 12, fontWeight: 600, lineHeight: 1.15, textAlign: 'left', pointerEvents: 'none' }}>{x.title}</span>
       {isLoggedIn() && !x.live && (
         <span className="lnv-shelf-t" style={{ position: 'absolute', top: 6, right: 6, borderRadius: 99, background: 'rgba(0,0,0,.72)', padding: '3px 10px', fontSize: 12 }}>
@@ -105,6 +174,8 @@ function Cover({ src, size, radius = 10 }) {
 
 function Showcase({ p, owner, jump, refresh }) {
   const { openD3 } = useLayout() || {}
+  const [playing, setPlaying] = useState(null) // the record whose player is open in the shelf
+  const [leave, setLeave] = useState(false)
   const [panel, setPanel] = useState('shelf')
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
@@ -177,7 +248,14 @@ function Showcase({ p, owner, jump, refresh }) {
               <span style={{ fontFamily: MONO, fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', opacity: 0.6, marginLeft: 'auto' }}>Newest first · {rows.length} of {shelf.length}</span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 12 }}>
-              {rows.map(x => <ShelfTile key={x.id} x={x} open={id => openD3?.('record', { postId: id })} />)}
+              {(() => {
+                // The player panel sits after the end of the clicked cover's row, so the rows below move down for it.
+                const at = playing ? rows.findIndex(x => x.id === playing) : -1
+                const after = at < 0 ? -1 : Math.min(rows.length, (Math.floor(at / 6) + 1) * 6)
+                const out = rows.map(x => <ShelfTile key={x.id} x={x} selected={x.id === playing} open={id => { if (playing === id && !leave) setLeave(true); else { setLeave(false); setPlaying(id) } }} />)
+                if (playing) out.splice(after < 0 ? 0 : after, 0, <ShelfPanel key={'panel-' + playing} postId={playing} leaving={leave} jump={jump} onClose={() => setLeave(true)} onGone={() => { setPlaying(null); setLeave(false) }} />)
+                return out
+              })()}
               {rows.length === 0 && <div style={{ gridColumn: '1 / -1', fontSize: 15, opacity: 0.65 }}>Nothing matches.</div>}
             </div>
             <style>{'.lnv-shelf-t{opacity:0;transition:opacity .15s}.lnv-shelf-k:hover .lnv-shelf-t,.lnv-shelf-k:focus-within .lnv-shelf-t{opacity:1}.lnv-shelf-k:hover{outline:3px solid var(--theme-accent);outline-offset:-3px}'}</style>
