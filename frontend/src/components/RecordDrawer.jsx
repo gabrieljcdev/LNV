@@ -34,7 +34,7 @@ export function RecordDrawer({ postId }) {
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         <button onClick={() => play(0)} disabled={!tracks.length} style={{ ...pillOn, opacity: tracks.length ? 1 : 0.5 }} title="Plays straight through, one track after another">▶ play all</button>
         <button onClick={() => { if (!q.shuffle) queue.toggleShuffle(); play(Math.floor(Math.random() * tracks.length)) }} disabled={!tracks.length} style={{ ...pill, opacity: tracks.length ? 1 : 0.5 }}>⇄ shuffle</button>
-        <button onClick={() => { jumpToPost?.(post.id); closeD3?.() }} style={pill}>open post</button>
+        <button onClick={() => { closeD3?.(); setTimeout(() => jumpToPost?.(post.id), 500) /* after the drawer is shut: the profile slides back first, then the feed goes to the post */ }} style={pill}>open post</button>
         <AddToPlaylistButton post={post} label="+ add all to a playlist" up={false} style={{ ...pill, color: SEC }} />
       </div>
     </DrawerHead>

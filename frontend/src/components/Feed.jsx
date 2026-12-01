@@ -5726,9 +5726,12 @@ export default function Feed() {
   // filtering the feed on its number — the backend puts that post first —
   // and scrolled to once it lands (pendingJump).
   const pendingJump = useRef(null)
+  const [jumpTick, setJumpTick] = useState(0) // wakes the effect below when a jump inside a feed starts
   function jumpToPost(id) {
     if (postRefs?.current?.has(id) || onPhoneDeck(id)) { scrollToPost(id); return }
     pendingJump.current = id
+    // In a wall / my feed / a playlist, stay in that feed: its later pages are loaded until the post turns up (the effect below). Only the main feed is searched.
+    if (feedSel && hasNextPage) { setJumpTick(t => t + 1); return }
     setSearch(String(id))
   }
   // The drawers jump through LayoutProvider's jumpToPost, which calls this.
@@ -5998,14 +6001,21 @@ export default function Feed() {
   useEffect(() => {
     const id = pendingJump.current
     if (searching || id == null) return
-    if (feedSel) return // still showing a wall / shared feed: wait for the main one
+    if (feedSel) {
+      // Inside a feed (wall, my feed, playlist): load its next page until the post is in, then scroll to it; if the feed runs out, search for it instead.
+      if (posts.some(p => p.id === id) && (postRefs?.current?.has(id) || onPhoneDeck(id))) { pendingJump.current = null; const t = setTimeout(() => scrollToPost(id), 250); return () => clearTimeout(t) }
+      if (posts.some(p => p.id === id)) return // in the list, its card is being built
+      if (hasNextPage && !isFetchingNextPage) fetchNextPage()
+      else if (!hasNextPage && !isFetchingNextPage) setSearch(String(id))
+      return
+    }
     // On the main feed but not among the loaded posts: fetch it by number.
     if (!search && posts.length && !posts.some(p => p.id === id)) { setSearch(String(id)); return }
     if (!posts.some(p => p.id === id) || !(postRefs?.current?.has(id) || onPhoneDeck(id))) return
     pendingJump.current = null
     const t = setTimeout(() => scrollToPost(id), 250)
     return () => clearTimeout(t)
-  }, [searching, postsSignature, postRefs, scrollToPost, feedSel, search, posts, onPhoneDeck])
+  }, [searching, postsSignature, postRefs, scrollToPost, feedSel, search, posts, onPhoneDeck, hasNextPage, isFetchingNextPage, fetchNextPage, jumpTick])
 
   // Scroll drag
   useEffect(() => {
