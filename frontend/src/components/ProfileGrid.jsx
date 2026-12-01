@@ -3,8 +3,9 @@
 // SHOWCASE: it scrolls itself through panels (latest posts, the shelf), a few seconds each; pick a panel to lock it; the owner chooses which panels
 // visitors see, or hides the whole box (PUT /walls/me/showcase). The other boxes reuse the sections WallCard already builds, passed in as `boxes`.
 import { useEffect, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { authHeaders } from '../lib/auth'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { authHeaders, isLoggedIn } from '../lib/auth'
+import { AddToPlaylistButton } from './Collect'
 import { Blk } from './Blocks'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:3001/api'
@@ -21,6 +22,27 @@ const profileApi = {
 const MONO = "'IBM Plex Mono', ui-monospace, monospace"
 const PANELS = [['shelf', 'Shelf'], ['hl', 'Highlights'], ['pin', 'On repeat']]
 const ROTATE_MS = 7000
+
+// A shelf cover: click to jump to the post; hover for its title and an "Add to" (the post is fetched when the pointer arrives, so the add menu has its tracks).
+function ShelfTile({ x, jump }) {
+  const [near, setNear] = useState(false)
+  const { data: full } = useQuery({
+    queryKey: ['post', x.id], enabled: near && isLoggedIn(), staleTime: 5 * 60_000,
+    queryFn: async () => { const r = await fetch(`${API}/posts/${x.id}`, { headers: authHeaders() }); if (!r.ok) throw new Error('post'); return r.json() },
+  })
+  return (
+    <div className="lnv-shelf-k" onMouseEnter={() => setNear(true)} onFocus={() => setNear(true)}
+      style={{ position: 'relative', aspectRatio: '1', borderRadius: 10, overflow: 'hidden', background: x.cover ? `var(--theme-dark2) center/cover no-repeat url("${x.cover}")` : 'var(--theme-dark2)', color: '#fff' }}>
+      <button onClick={() => jump?.(x.id)} title={`${x.title}${x.artist ? ' · ' + x.artist : ''}`} aria-label={`Jump to ${x.title}`} style={{ position: 'absolute', inset: 0, border: 0, padding: 0, background: 'none', cursor: 'pointer' }} />
+      <span className="lnv-shelf-t" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '22px 8px 7px', background: 'linear-gradient(transparent, rgba(0,0,0,.78))', fontSize: 12, fontWeight: 600, lineHeight: 1.15, textAlign: 'left', pointerEvents: 'none' }}>{x.title}</span>
+      {isLoggedIn() && !x.live && (
+        <span className="lnv-shelf-t" style={{ position: 'absolute', top: 6, right: 6, borderRadius: 99, background: 'rgba(0,0,0,.72)', padding: '3px 10px', fontSize: 12 }}>
+          {full ? <AddToPlaylistButton post={full} label="+ Add to" align="right" up={false} style={{ color: '#fff', fontSize: 12, fontWeight: 600 }} /> : <span style={{ opacity: 0.6 }}>+ Add to</span>}
+        </span>
+      )}
+    </div>
+  )
+}
 
 function Cover({ src, size, radius = 10 }) {
   return <span aria-hidden="true" style={{ display: 'block', width: size, height: size, flex: 'none', borderRadius: radius, background: src ? `var(--theme-dark2) center/cover no-repeat url("${src}")` : 'var(--theme-dark2)' }} />
@@ -71,7 +93,7 @@ function Showcase({ p, owner, jump, refresh }) {
         {auto && !typing && PANELS.filter(([k]) => shown(k)).length > 1 && <div key={cur} style={{ height: '100%', background: 'currentColor', animation: `lnv-prog ${ROTATE_MS}ms linear forwards`, animationPlayState: paused ? 'paused' : 'running' }} />}
       </div>
       <style>{'@keyframes lnv-prog{from{width:0}to{width:100%}}'}</style>
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none' }}>
+      <div data-inner-scroll style={{ flex: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'thin' }}>
         {cur === 'hl' && (hls.length === 0
           ? <div style={{ fontSize: 15, opacity: 0.65 }}>{owner ? 'Tracks you highlight with the star on a post show here.' : 'No highlights yet.'}</div>
           : hls.map(x => (
@@ -119,15 +141,10 @@ function Showcase({ p, owner, jump, refresh }) {
               <span style={{ fontFamily: MONO, fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', opacity: 0.6, marginLeft: 'auto' }}>Newest first · {rows.length} of {shelf.length}</span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 12 }}>
-              {rows.map(x => (
-                <button key={x.id} onClick={() => jump?.(x.id)} title={`${x.title}${x.artist ? ' · ' + x.artist : ''}`} aria-label={`Jump to ${x.title}`} className="lnv-shelf-k"
-                  style={{ position: 'relative', aspectRatio: '1', border: 0, padding: 0, borderRadius: 10, overflow: 'hidden', cursor: 'pointer', background: x.cover ? `var(--theme-dark2) center/cover no-repeat url("${x.cover}")` : 'var(--theme-dark2)', color: '#fff' }}>
-                  <span className="lnv-shelf-t" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '22px 8px 7px', background: 'linear-gradient(transparent, rgba(0,0,0,.78))', fontSize: 12, fontWeight: 600, lineHeight: 1.15, textAlign: 'left' }}>{x.title}</span>
-                </button>
-              ))}
+              {rows.map(x => <ShelfTile key={x.id} x={x} jump={jump} />)}
               {rows.length === 0 && <div style={{ gridColumn: '1 / -1', fontSize: 15, opacity: 0.65 }}>Nothing matches.</div>}
             </div>
-            <style>{'.lnv-shelf-t{opacity:0;transition:opacity .15s}.lnv-shelf-k:hover .lnv-shelf-t,.lnv-shelf-k:focus-visible .lnv-shelf-t{opacity:1}.lnv-shelf-k:hover{outline:3px solid var(--theme-accent);outline-offset:-3px}'}</style>
+            <style>{'.lnv-shelf-t{opacity:0;transition:opacity .15s}.lnv-shelf-k:hover .lnv-shelf-t,.lnv-shelf-k:focus-within .lnv-shelf-t{opacity:1}.lnv-shelf-k:hover{outline:3px solid var(--theme-accent);outline-offset:-3px}'}</style>
           </>)}
       </div>
       <div style={{ display: 'flex', gap: 26, alignItems: 'center', marginTop: 12, flex: 'none' }}>
@@ -149,7 +166,7 @@ function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide }) {
           <div style={{ fontSize: 64, fontWeight: 200, lineHeight: 0.9, letterSpacing: '-0.05em', marginTop: 18 }}>{String(count).padStart(2, '0')}</div>
           <div style={{ fontFamily: MONO, fontSize: 12, opacity: 0.6, marginTop: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{teaser}</div>
         </>}
-        {open && <div style={{ flex: 1, minHeight: 0, marginTop: 14, overflowY: 'auto', scrollbarWidth: 'none', display: 'flex', flexDirection: 'column' }}>{children}</div>}
+        {open && <div data-inner-scroll style={{ flex: 1, minHeight: 0, marginTop: 14, overflowY: 'auto', scrollbarWidth: 'thin', display: 'flex', flexDirection: 'column' }}>{children}</div>}
       </Blk>
     </div>
   )
