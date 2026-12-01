@@ -270,6 +270,35 @@ export function setLater(userId, kind, name, on) {
   return true;
 }
 export const postedLabels = userId => tally('post_labels', 'label_name', userId, 500);
+// The profile showcase (1 Dec 2026): which panels the owner shows visitors. Default: the box on, every panel on.
+export const SHOWCASE_PANELS = ['recent', 'shelf'];
+export function showcaseOf(userId) {
+  let j = {};
+  try { j = JSON.parse(db.prepare('SELECT showcase FROM users WHERE id = ?').get(userId)?.showcase || '{}'); } catch { /* default */ }
+  const panels = {};
+  for (const k of SHOWCASE_PANELS) panels[k] = j.panels?.[k] === undefined ? true : !!j.panels[k];
+  return { on: j.on === undefined ? true : !!j.on, panels };
+}
+export function setShowcase(userId, { on, panels } = {}) {
+  const cur = showcaseOf(userId);
+  const next = { on: on === undefined ? cur.on : !!on, panels: { ...cur.panels } };
+  for (const k of SHOWCASE_PANELS) if (panels && panels[k] !== undefined) next.panels[k] = !!panels[k];
+  db.prepare('UPDATE users SET showcase = ? WHERE id = ?').run(JSON.stringify(next), userId);
+  return next;
+}
+// Every record on a wall, newest first, for the shelf and latest-posts panels (capped: a shelf is a finder, not an archive).
+function shelfOf(ownerId, viewerId) {
+  const rows = wallPage(ownerId, { limit: 150, viewer: viewerId || null });
+  if (!rows.length) return [];
+  const ids = rows.map(r => r.id);
+  const q = ids.map(() => '?').join(',');
+  const posts = new Map(db.prepare(`SELECT id, title, cover_image, thumb_image, year, post_type FROM posts WHERE id IN (${q})`).all(...ids).map(p => [p.id, p]));
+  const arts = new Map();
+  for (const a of db.prepare(`SELECT post_id, artist_name FROM post_artists WHERE post_id IN (${q}) ORDER BY id`).all(...ids)) if (!arts.has(a.post_id)) arts.set(a.post_id, a.artist_name);
+  const labs = new Map();
+  for (const l of db.prepare(`SELECT post_id, label_name FROM post_labels WHERE post_id IN (${q}) ORDER BY id`).all(...ids)) if (!labs.has(l.post_id)) labs.set(l.post_id, l.label_name);
+  return rows.filter(r => posts.has(r.id)).map(r => { const p = posts.get(r.id); return { id: r.id, num: r.num, at: r.at, title: p.title, artist: arts.get(r.id) || '', label: labs.get(r.id) || '', cover: p.thumb_image || p.cover_image || null, live: p.post_type === 'livemix' }; });
+}
 export function profileOf(ownerId, viewerId) {
   const u = db.prepare('SELECT id, username, bio, created_at FROM users WHERE id = ?').get(ownerId);
   const own = viewerId === ownerId;
@@ -307,6 +336,10 @@ export function profileOf(ownerId, viewerId) {
       return { names: rows.slice(0, 24).map(r => r.username), total: rows.length };
     })(),
   };
+  // The showcase box: the owner sees every panel with their choices; a visitor gets only what is shown.
+  const sc = showcaseOf(ownerId);
+  out.showcase = sc;
+  if (own || sc.on) out.shelf = shelfOf(ownerId, viewerId);
   if (own) {
     out.allPlaylists = db.prepare('SELECT * FROM playlists WHERE owner_id = ? ORDER BY is_default DESC, created_at').all(ownerId).map(playlistRow);
     out.private = {

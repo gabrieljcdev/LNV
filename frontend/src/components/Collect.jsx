@@ -5,6 +5,8 @@ import { useLayout } from '../context/LayoutContext'
 import { DiscogsSetting } from './DiscogsConnect'
 import { askText } from './Dialogs'
 import { Blk } from './Blocks'
+import { ProfileGrid } from './ProfileGrid'
+import { PROFILE_GRID } from '../lib/profileFlag'
 import { BLOCK_CP, BLOCK_CSS } from '../lib/blocksKit'
 import { MODULE_CARDS, MODULE_CSS, moduleLook, modFrameFor, solid as solidBg } from '../lib/moduleKit'
 
@@ -482,6 +484,7 @@ export function WallCard({ username, compact = false, friends, onSleeve = false 
     </div>
   )
 
+  const GRID_ID = PROFILE_GRID && !compact && MOD // the growing grid's identity box: avatar beside the name
   const identity = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {preview && (
@@ -490,8 +493,8 @@ export function WallCard({ username, compact = false, friends, onSleeve = false 
           <button onClick={() => setAsVisitor(false)} style={{ ...plain, fontWeight: 700, color: pri, textDecoration: 'underline', textUnderlineOffset: 3 }}>Back to editing</button>
         </div>
       )}
-      <div style={{ display: 'flex', alignItems: compact ? 'center' : 'flex-start', flexDirection: compact ? 'row' : 'column', gap: 14 }}>
-        <div aria-hidden="true" style={{ flexShrink: 0, width: compact ? 64 : 88, height: compact ? 64 : 88, borderRadius: '50%', background: pri, color: 'var(--blk-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: compact ? 32 : 44, fontWeight: 900 }}>{p.username.charAt(0).toUpperCase()}</div>
+      <div style={{ display: 'flex', alignItems: compact || GRID_ID ? 'center' : 'flex-start', flexDirection: compact || GRID_ID ? 'row' : 'column', gap: GRID_ID ? 24 : 14 }}>
+        <div aria-hidden="true" style={{ flexShrink: 0, width: compact ? 64 : GRID_ID ? 72 : 88, height: compact ? 64 : GRID_ID ? 72 : 88, borderRadius: '50%', background: pri, color: 'var(--blk-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: compact ? 32 : GRID_ID ? 36 : 44, fontWeight: 900 }}>{p.username.charAt(0).toUpperCase()}</div>
         <div style={{ minWidth: 0 }}>
           <h1 style={MOD ? { margin: 0, fontFamily: SANS, fontSize: compact ? 34 : 40, fontWeight: 600, lineHeight: 0.98, letterSpacing: '-0.045em', overflowWrap: 'anywhere' } : { margin: 0, fontFamily: BLOCK_CP, fontSize: compact ? 34 : 38, fontWeight: 700, lineHeight: 1, letterSpacing: '-0.01em', textTransform: 'uppercase', overflowWrap: 'anywhere' }}>{p.username}</h1>
           <div style={{ marginTop: 8, fontFamily: MONO, fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: ter, lineHeight: 1.6 }}>
@@ -499,9 +502,9 @@ export function WallCard({ username, compact = false, friends, onSleeve = false 
             {!MOD && <>{p.post_count} {p.post_count === 1 ? 'post' : 'posts'} · {p.follower_count} {p.follower_count === 1 ? 'follower' : 'followers'}</>}
           </div>
           {MOD && (
-            <div style={{ display: 'flex', gap: 28, marginTop: 20 }}>
+            <div style={{ display: 'flex', gap: 28, marginTop: GRID_ID ? 10 : 20 }}>
               {[[p.post_count, p.post_count === 1 ? 'post' : 'posts'], [p.follower_count, p.follower_count === 1 ? 'follower' : 'followers']].map(([n, w]) => (
-                <div key={w}><div style={{ fontFamily: SANS, fontWeight: 200, fontSize: compact ? 44 : 60, lineHeight: 0.9, letterSpacing: '-0.05em' }}>{String(n).padStart(2, '0')}</div><div style={{ marginTop: 4, fontFamily: MONO, fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: ter }}>{w}</div></div>
+                <div key={w}><div style={{ fontFamily: SANS, fontWeight: 200, fontSize: compact ? 44 : GRID_ID ? 36 : 60, lineHeight: 0.9, letterSpacing: '-0.05em' }}>{String(n).padStart(2, '0')}</div><div style={{ marginTop: 4, fontFamily: MONO, fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: ter }}>{w}</div></div>
               ))}
             </div>
           )}
@@ -754,6 +757,21 @@ export function WallCard({ username, compact = false, friends, onSleeve = false 
       <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: ter }}>Your sound and top artists come from what you post — they update as you go. Your ♥ favourites and the playlists you tick are your choice; everything else here is just your posting.</p>
     </section>
   )
+
+  // The growing grid (1 Dec 2026, ?profile=grid): the same sections, in boxes that grow on hover, with the scrolling showcase first. Desktop only.
+  if (PROFILE_GRID && !compact && MOD) {
+    const gridId = <Blk bg={tone('showcase')} style={{ padding: '16px 26px' }}>{identity}</Blk>
+    const gridShell = { ...shell, width: Math.min(1280, Math.max(900, Math.round(window.innerWidth * 0.7))), padding: onSleeve ? '14px 18px 14px 36px' : '14px 0' }
+    return (
+      <div {...cardTag} style={gridShell}>
+        <style>{BLOCK_CSS}{MODULE_CSS}</style>
+        <div className="lnv-mod" style={{ height: '100%' }}>
+          <ProfileGrid p={p} username={username} owner={owner} tone={tone} identity={gridId} ownerExtras={ownerExtras} commonSection={commonSection}
+            labels={labelsSection} artists={artistsSection} channels={channelsSection} playlists={playlistsSection} follows={followsSection} followers={followersSection} jump={jumpToPost} />
+        </div>
+      </div>
+    )
+  }
 
   const pad = compact ? '20px 18px 22px' : '24px 28px 26px'
   const cut = c => (compact || MOD ? undefined : c)

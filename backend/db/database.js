@@ -442,6 +442,8 @@ const migrations = [
   // them off, say no to a person for good (×), and every one shown is
   // logged — with its reason — for the admin view.
   'ALTER TABLE users ADD COLUMN intros_off INTEGER NOT NULL DEFAULT 0',
+  // The profile's showcase box (1 Dec 2026): JSON { on, panels: { recent, shelf } } the owner chooses to show visitors.
+  'ALTER TABLE users ADD COLUMN showcase TEXT',
   `CREATE TABLE IF NOT EXISTS intro_dismissals (
     user_id INTEGER NOT NULL,
     target_id INTEGER NOT NULL,

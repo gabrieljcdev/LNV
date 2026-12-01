@@ -3,7 +3,7 @@ import db from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { firstFriend } from '../services/authService.js';
 import { notify } from '../services/notifications.js';
-import { userByName, wallStats, inCommon, profileOf, newShareToken, favouritesOf, setFavourite, laterOf, setLater, introductionsFor, introReason } from '../services/collectionsService.js';
+import { showcaseOf, setShowcase, userByName, wallStats, inCommon, profileOf, newShareToken, favouritesOf, setFavourite, laterOf, setLater, introductionsFor, introReason } from '../services/collectionsService.js';
 
 // Walls (2026-10-03): every user's public profile feed — the posts they
 // made, readable by anyone (posts: GET /posts?wall=<username>). Following
@@ -132,6 +132,11 @@ router.patch('/me/profile', requireAuth, (req, res, next) => {
     db.prepare('UPDATE users SET bio = ? WHERE id = ?').run(bio || null, req.user.id);
     res.json({ bio });
   } catch (err) { next(err); }
+});
+
+// The profile showcase box (1 Dec 2026): show or hide it from visitors, and which panels. PUT { on?, panels?: { recent?, shelf? } } -> the saved choice.
+router.put('/me/showcase', requireAuth, (req, res, next) => {
+  try { res.json(setShowcase(req.user.id, req.body || {})); } catch (err) { next(err); }
 });
 
 // Your favourites (2026-10-06): ♥ by an artist's, label's or channel's name.
