@@ -3,6 +3,7 @@
 // SHOWCASE: it scrolls itself through panels (latest posts, the shelf), a few seconds each; pick a panel to lock it; the owner chooses which panels
 // visitors see, or hides the whole box (PUT /walls/me/showcase). The other boxes reuse the sections WallCard already builds, passed in as `boxes`.
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { authHeaders, isLoggedIn } from '../lib/auth'
 import { AddToPlaylistButton } from './Collect'
@@ -72,6 +73,66 @@ function useBesideDrawer(ref, closeDrawer) {
     mo.observe(drawer, { attributes: true, attributeFilter: ['aria-hidden'] })
     return () => { mo.disconnect(); clearTimeout(timer); clearTimeout(accTimer); window.removeEventListener('wheel', onWheel); delete document.body.dataset.besideDrawer }
   }, [ref])
+}
+
+// The profile holds still when you scroll onto it (gabriel, 5 Dec 2026, option A): it catches with its right edge at the window's right edge, so the feed is out of sight
+// and the clock card is still showing on the left. It stays put while you use the shelf and a prompt says how to carry on. A few wheel clicks, a big drag or a click on the
+// prompt let go (so a wheel with the pointer off the shelf can't make a mess). The nav strip is told this is where it must be fully collapsed (window.lnvCollapseBy, read by
+// LayoutProvider's handleFeedScroll). Scrolling inside a box that can still scroll, and an open drawer, are left alone. It does not catch again until the profile has left its place.
+const PIN_GAP = 12, PIN_NEAR = 260, PIN_HOLD_PX = 320, PIN_DRAG_PX = 150, PX_PER_SCROLL = 1.5
+function usePinProfile(ref) {
+  const [hint, setHint] = useState(false)
+  const goRef = useRef(null)
+  useEffect(() => {
+    const so = document.getElementById('scroll-outer'), el = ref.current
+    if (!so || !el) return undefined
+    let pinned = false, free = false, acc = 0, accTimer = null, at = 0, quietUntil = 0
+    const scroller = () => { for (let n = el.parentElement; n; n = n.parentElement) { const o = getComputedStyle(n).overflowX; if ((o === 'hidden' || o === 'auto' || o === 'scroll') && n.scrollWidth > n.clientWidth + 2) return n } return null }
+    // The #scroll-outer position that puts the profile's right edge at the window's right edge (null while the feed can't be measured).
+    const restTop = () => { const f = scroller(); return f ? Math.max(0, (el.getBoundingClientRect().right + f.scrollLeft - (window.innerWidth - PIN_GAP)) / PX_PER_SCROLL) : null }
+    const tell = () => { const t = restTop(); if (t === null) delete window.lnvCollapseBy; else window.lnvCollapseBy = t * PX_PER_SCROLL }
+    tell()
+    const ro = new ResizeObserver(tell); ro.observe(el)
+    window.addEventListener('resize', tell)
+    const off = () => { pinned = false; acc = 0; setHint(false) }
+    goRef.current = () => { if (!pinned) return; off(); free = true; so.scrollTop = at + 520 }
+    const onWheel = e => {
+      if (document.body.dataset.besideDrawer || e.target.closest?.('#lnv-drawer, #lnv-drawer-backdrop, [data-overlay]')) return
+      let dy = e.deltaY
+      if (e.deltaMode === 1) dy *= 16; else if (e.deltaMode === 2) dy *= window.innerHeight
+      if (!dy || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
+      const inner = e.target.closest?.('[data-inner-scroll]')
+      if (inner && ((dy > 0 && inner.scrollTop + inner.clientHeight < inner.scrollHeight - 1) || (dy < 0 && inner.scrollTop > 0))) return
+      const t = restTop()
+      if (t === null) return
+      const d = (t - so.scrollTop) * PX_PER_SCROLL // feed px still to go to the resting place (+ forward)
+      if (!pinned) {
+        if (free) { if (Math.abs(d) > PIN_NEAR + 100) free = false; return }
+        if (Math.abs(d) < PIN_NEAR && ((dy > 0 && d > 0) || (dy < 0 && d < 0))) {
+          pinned = true; acc = 0; at = t; quietUntil = performance.now() + 250; so.scrollTop = t; setHint(true)
+          e.preventDefault(); e.stopImmediatePropagation()
+        }
+        return
+      }
+      acc += dy
+      clearTimeout(accTimer); accTimer = setTimeout(() => { acc = 0 }, 700)
+      if (Math.abs(acc) > PIN_HOLD_PX) { off(); free = true; return } // a few clicks: this wheel carries on as normal
+      e.preventDefault(); e.stopImmediatePropagation()
+    }
+    // Something else moved the feed while it is held: a big drag (or a jump to a post) lets go; a small drag springs back.
+    const onScroll = () => {
+      if (!pinned || performance.now() < quietUntil) return
+      const diff = Math.abs(so.scrollTop - at)
+      if (diff > PIN_DRAG_PX) { off(); free = true } else if (diff > 1) so.scrollTop = at
+    }
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true })
+    so.addEventListener('scroll', onScroll)
+    return () => {
+      window.removeEventListener('wheel', onWheel, { capture: true }); so.removeEventListener('scroll', onScroll); window.removeEventListener('resize', tell)
+      ro.disconnect(); clearTimeout(accTimer); goRef.current = null; delete window.lnvCollapseBy
+    }
+  }, [ref])
+  return { hint, go: () => goRef.current?.() }
 }
 
 // The grow / shrink of the boxes (gabriel, 1 Dec 2026: slower, with more weight): a slow start and a soft landing, and the contents fade in after the box has opened.
@@ -301,6 +362,7 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
   const rootRef = useRef(null)
   const { closeD3 } = useLayout() || {}
   useBesideDrawer(rootRef, closeD3)
+  const pin = usePinProfile(rootRef)
   const refresh = () => qc.invalidateQueries({ queryKey: ['wall', username, 'profile'] })
   const sc = p.showcase || { on: true, panels: { recent: true, shelf: true, hl: true, repeat: true } }
   const showShowcase = owner || (sc.on && PANELS.some(([k]) => sc.panels[k]) && (p.shelf || []).length > 0)
@@ -331,6 +393,11 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
       <div style={{ flex: 'none' }}>{identity}</div>
       {row(r1)}
       {r2.length > 0 && row(r2)}
+      {createPortal(
+        <button onClick={pin.go} tabIndex={pin.hint ? 0 : -1} aria-hidden={!pin.hint}
+          style={{ position: 'fixed', left: '50%', bottom: 26, transform: 'translateX(-50%)', zIndex: 40, padding: '8px 20px', borderRadius: 99, border: '1px solid var(--theme-border)', background: 'var(--theme-dark3)', color: 'var(--theme-text-pri)', fontFamily: "'Barlow', sans-serif", fontSize: 14, cursor: 'pointer', opacity: pin.hint ? 1 : 0, pointerEvents: pin.hint ? 'auto' : 'none', transition: 'opacity .35s ease' }}>
+          Keep scrolling for the feed ›
+        </button>, document.body)}
     </div>
   )
 }

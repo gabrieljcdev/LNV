@@ -141,7 +141,9 @@ export function LayoutProvider({ children }) {
    if (!forced) { lastScrollXRef.current = scrollX; if (d3OpenRef.current) scrollX = Number.MAX_SAFE_INTEGER; }
    const introWidth = Math.max(600, window.innerWidth - RAIL_WIDTH); // matches FeedIntro's actual rendered width (Feed.jsx, back to 100%)
    const effectiveRange = Math.min(COLLAPSE_RANGE, introWidth * 0.95);
-   const raw = Math.max(0, Math.min(scrollX / effectiveRange, 1));
+   // The profile's resting place (ProfileGrid's pin) says where the strip must be fully collapsed by.
+   const collapseBy = window.lnvCollapseBy > 0 ? Math.max(500, window.lnvCollapseBy) : Infinity;
+   const raw = Math.max(0, Math.min(scrollX / Math.min(effectiveRange, collapseBy), 1));
    const outerWidth = STRIP_OPEN_WIDTH - (STRIP_OPEN_WIDTH - RAIL_WIDTH) * raw; // 530 → 108
    if (stripRef.current) stripRef.current.style.width = `${outerWidth}px`;
    const railZoneWidth = RAIL_OPEN_WIDTH - (RAIL_OPEN_WIDTH - RAIL_WIDTH) * raw; // 320 → 108, same formula as the pre-round-17 rail
