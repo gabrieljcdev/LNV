@@ -368,29 +368,29 @@ const footChips = open => ({ display: 'flex', flexWrap: open ? 'wrap' : 'nowrap'
 const footNote = { fontSize: 13, lineHeight: 1.45, opacity: 0.7, animation: FADE_IN }
 
 // Accounts: Discogs connects for real (its own dialog); the others need approval from each service first, so they wait here, greyed.
-function AccountsFoot({ open }) {
+function AccountsFoot({ open, mini }) {
   const { data: st } = useDiscogsAccount()
   const [dlg, setDlg] = useState(false)
   const waiting = [['spotify', 'Spotify'], ['youtube', 'YouTube'], ['soundcloud', 'SoundCloud'], ['bandcamp', 'Bandcamp'], ['apple', 'Apple Music']]
   return <>
     <div style={footTitle}>Accounts</div>
-    <div style={footChips(open)}>
+    {!mini && <div style={footChips(open)}>
       <button onClick={e => { e.stopPropagation(); setDlg(true) }} style={chipStyle(!!st?.linked, false)} title={st?.linked ? 'Discogs is connected: manage it' : 'Connect your Discogs account'}>{st?.linked ? '✓ ' : ''}Discogs</button>
       {waiting.map(([k, name]) => <button key={k} disabled style={chipStyle(false, true)} title={`${name} sign-in is waiting on ${name}'s approval`}>{name}</button>)}
-    </div>
+    </div>}
     {open && <div style={footNote}>Discogs connects now. The others are waiting on each service's approval before they can sign you in.</div>}
     {dlg && createPortal(<DiscogsConnect onClose={() => setDlg(false)} />, document.body)}
   </>
 }
 
 // Listen on: the platform tried first when a track has more than one link (the same choice the nav tool makes, lib/sources.js).
-function ListenFoot({ open }) {
+function ListenFoot({ open, mini }) {
   const [pref, setPref] = useSourcePref()
   return <>
     <div style={footTitle}>Listen on</div>
-    <div style={footChips(open)}>
+    {!mini && <div style={footChips(open)}>
       {Object.entries(SOURCE_NAME).map(([k, name]) => <button key={k} onClick={e => { e.stopPropagation(); setPref(pref === k ? '' : k) }} aria-pressed={pref === k} style={chipStyle(pref === k, false)} title={pref === k ? 'Your first choice: click to clear' : `Try ${name} first`}>{name}</button>)}
-    </div>
+    </div>}
     {open && <div style={footNote}>The platform tried first when a track has more than one link. Click it again to clear.</div>}
   </>
 }
@@ -400,8 +400,10 @@ function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, click
   const timer = useRef(null)
   const [footOpen, setFootOpen] = useState(false)
   useEffect(() => () => clearTimeout(timer.current), [])
-  const soon = () => { clearTimeout(timer.current); timer.current = setTimeout(onOpen, OPEN_DELAY_MS) }
-  const now = () => { clearTimeout(timer.current); onOpen() }
+  // Opening this box folds the small box under it back to just its title.
+  const openMe = () => { setFootOpen(false); onOpen() }
+  const soon = () => { clearTimeout(timer.current); timer.current = setTimeout(openMe, OPEN_DELAY_MS) }
+  const now = () => { clearTimeout(timer.current); openMe() }
   return (
     <div onMouseEnter={clickOnly ? undefined : soon} onMouseLeave={() => clearTimeout(timer.current)} onFocus={now} onClick={now} tabIndex={0}
       style={{ flex: open ? (wide || 3.4) : 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8, transition: GROW, outline: 'none', cursor: clickOnly && !open ? 'pointer' : undefined }}>
@@ -414,8 +416,8 @@ function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, click
         {open && <div data-inner-scroll style={{ flex: 1, minHeight: 0, marginTop: 14, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: SBC, display: 'flex', flexDirection: 'column', animation: FADE_IN }}>{children}</div>}
       </Blk>
       {foot && (
-        <div onClick={e => { e.stopPropagation(); setFootOpen(v => !v) }} onFocus={e => e.stopPropagation()} style={{ flex: footOpen ? '0 0 58%' : '0 0 20%', minHeight: 54, minWidth: 0, display: 'flex', transition: GROW, cursor: 'pointer' }}>
-          <Blk bg={foot.bg} style={{ flex: 1, minWidth: 0, minHeight: 0, padding: '8px 16px', display: 'flex', flexDirection: footOpen ? 'column' : 'row', alignItems: footOpen ? 'stretch' : 'center', gap: footOpen ? 12 : 14, overflow: 'hidden' }}>{foot.render(footOpen)}</Blk>
+        <div onClick={e => { e.stopPropagation(); if (!open) setFootOpen(v => !v) }} onFocus={e => e.stopPropagation()} style={{ flex: open ? '0 0 46px' : footOpen ? '0 0 58%' : '0 0 20%', minHeight: open ? 0 : 54, minWidth: 0, display: 'flex', transition: GROW, cursor: open ? 'default' : 'pointer' }}>
+          <Blk bg={foot.bg} style={{ flex: 1, minWidth: 0, minHeight: 0, padding: open ? '0 16px' : '8px 16px', display: 'flex', flexDirection: footOpen && !open ? 'column' : 'row', alignItems: footOpen && !open ? 'stretch' : 'center', gap: footOpen && !open ? 12 : 14, overflow: 'hidden' }}>{foot.render(footOpen && !open, open)}</Blk>
         </div>
       )}
     </div>
@@ -439,9 +441,9 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
       body: <Showcase p={p} owner={owner} jump={jump} refresh={refresh} onPlaying={setLock} /> },
     fav && { k: 'fav', clickOnly: true, bg: tone('light2'), title: 'Favourites', count: p.labels.length + p.artists.length + (p.channels || []).length, teaser: `${p.labels.filter(x => x.favourite).length + p.artists.filter(x => x.favourite).length + (p.channels || []).length} favourites`,
       body: <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>{labels}{artists}{channels}</div>,
-      foot: owner && { bg: tone('dark3'), render: open => <AccountsFoot open={open} /> } },
+      foot: owner && { bg: tone('dark3'), render: (open, mini) => <AccountsFoot open={open} mini={mini} /> } },
     playlists && { k: 'pl', clickOnly: true, bg: tone('dark3'), title: 'Playlists', count: owner ? (p.allPlaylists || []).length : p.playlists.length, teaser: owner ? `${p.playlists.length} on your profile` : 'listen', body: playlists,
-      foot: owner && { bg: tone('light2'), render: open => <ListenFoot open={open} /> } },
+      foot: owner && { bg: tone('light2'), render: (open, mini) => <ListenFoot open={open} mini={mini} /> } },
     { k: 'fol', bg: tone('light1'), title: 'Following', count: p.follows.total, teaser: p.follows.names.slice(0, 2).join(', ') || 'nobody yet', body: follows },
     { k: 'fan', bg: tone('accent'), title: 'Followers', count: (p.followers || { total: 0 }).total, teaser: (p.followers?.names || []).slice(0, 2).join(', ') || 'nobody yet', body: followers },
     owner ? { k: 'me', bg: tone('showcase'), title: 'Only you see this', count: 3, teaser: 'hearts · replies · settings', body: ownerExtras }
