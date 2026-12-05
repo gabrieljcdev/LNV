@@ -105,7 +105,20 @@ function usePinProfile(ref, feedRef) {
     const off = () => { pinned = false; acc = 0; setHint(false) }
     goRef.current = () => { if (!pinned) return; off(); free = true; so.scrollTop = at + 520 }
     const onWheel = e => {
-      if (document.body.dataset.besideDrawer || e.target.closest?.('#lnv-drawer, #lnv-drawer-backdrop, [data-overlay]')) return
+      if (e.target.closest?.('#lnv-drawer, #lnv-drawer-backdrop, [data-overlay]')) return
+      // The shelf is isolated (gabriel, 5 Dec 2026): the wheel over it scrolls the shelf and never the feed, even at the top or bottom of the shelf.
+      const zone = e.target.closest?.('[data-isolate-scroll]')
+      if (zone && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+        let can = false
+        for (let n = e.target; n && !can; n = n === zone ? null : n.parentElement) {
+          const o = getComputedStyle(n).overflowY
+          if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight + 1) can = (e.deltaY > 0 && n.scrollTop + n.clientHeight < n.scrollHeight - 1) || (e.deltaY < 0 && n.scrollTop > 0)
+        }
+        e.stopImmediatePropagation()
+        if (!can) e.preventDefault()
+        return
+      }
+      if (document.body.dataset.besideDrawer) return
       let dy = e.deltaY
       if (e.deltaMode === 1) dy *= 16; else if (e.deltaMode === 2) dy *= window.innerHeight
       if (!dy || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return
@@ -281,7 +294,7 @@ function Showcase({ p, owner, jump, refresh, onPlaying }) {
         ))}
       </div>
       <div style={{ height: 1, background: 'color-mix(in srgb, currentColor 16%, transparent)', margin: '0 0 12px' }} />
-      <div data-inner-scroll style={{ flex: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: SBC }}>
+      <div data-inner-scroll data-isolate-scroll style={{ flex: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: SBC }}>
         {cur === 'hl' && (hls.length === 0
           ? <div style={{ fontSize: 15, opacity: 0.65 }}>{owner ? 'Tracks you highlight with the star on a post show here.' : 'No highlights yet.'}</div>
           : hls.map(x => (
