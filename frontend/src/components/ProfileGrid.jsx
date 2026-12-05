@@ -414,7 +414,7 @@ function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, click
         {open && <div data-inner-scroll style={{ flex: 1, minHeight: 0, marginTop: 14, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: SBC, display: 'flex', flexDirection: 'column', animation: FADE_IN }}>{children}</div>}
       </Blk>
       {foot && (
-        <div onClick={() => setFootOpen(v => !v)} onFocus={e => e.stopPropagation()} style={{ flex: footOpen ? '0 0 58%' : '0 0 20%', minHeight: 54, minWidth: 0, display: 'flex', transition: GROW, cursor: 'pointer' }}>
+        <div onClick={e => { e.stopPropagation(); setFootOpen(v => !v) }} onFocus={e => e.stopPropagation()} style={{ flex: footOpen ? '0 0 58%' : '0 0 20%', minHeight: 54, minWidth: 0, display: 'flex', transition: GROW, cursor: 'pointer' }}>
           <Blk bg={foot.bg} style={{ flex: 1, minWidth: 0, minHeight: 0, padding: '8px 16px', display: 'flex', flexDirection: footOpen ? 'column' : 'row', alignItems: footOpen ? 'stretch' : 'center', gap: footOpen ? 12 : 14, overflow: 'hidden' }}>{foot.render(footOpen)}</Blk>
         </div>
       )}
