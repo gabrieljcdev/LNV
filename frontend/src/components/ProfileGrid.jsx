@@ -79,19 +79,27 @@ function useBesideDrawer(ref, closeDrawer) {
 // and the clock card is still showing on the left. It stays put while you use the shelf and a prompt says how to carry on. A few wheel clicks, a big drag or a click on the
 // prompt let go (so a wheel with the pointer off the shelf can't make a mess). The nav strip is told this is where it must be fully collapsed (window.lnvCollapseBy, read by
 // LayoutProvider's handleFeedScroll). Scrolling inside a box that can still scroll, and an open drawer, are left alone. It does not catch again until the profile has left its place.
-const PIN_GAP = 12, PIN_NEAR = 260, PIN_HOLD_PX = 320, PIN_DRAG_PX = 150, PX_PER_SCROLL = 1.5
-function usePinProfile(ref) {
+const RAIL_LEFT = 116, PIN_GAP = 12, PIN_NEAR = 260, PIN_HOLD_PX = 320, PIN_DRAG_PX = 150, PX_PER_SCROLL = 1.5
+function usePinProfile(ref, feedRef) {
   const [hint, setHint] = useState(false)
   const goRef = useRef(null)
   useEffect(() => {
     const so = document.getElementById('scroll-outer'), el = ref.current
     if (!so || !el) return undefined
     let pinned = false, free = false, acc = 0, accTimer = null, at = 0, quietUntil = 0
-    const scroller = () => { for (let n = el.parentElement; n; n = n.parentElement) { const o = getComputedStyle(n).overflowX; if ((o === 'hidden' || o === 'auto' || o === 'scroll') && n.scrollWidth > n.clientWidth + 2) return n } return null }
-    // The #scroll-outer position that puts the profile's right edge at the window's right edge (null while the feed can't be measured).
-    const restTop = () => { const f = scroller(); return f ? Math.max(0, (el.getBoundingClientRect().right + f.scrollLeft - (window.innerWidth - PIN_GAP)) / PX_PER_SCROLL) : null }
+    const scroller = () => { const fr = feedRef?.current; if (fr) return fr; for (let n = el.parentElement; n; n = n.parentElement) { const o = getComputedStyle(n).overflowX; if ((o === 'hidden' || o === 'auto' || o === 'scroll') && n.scrollWidth > n.clientWidth + 2) return n } return null }
+    // The #scroll-outer position that puts the profile's right edge PIN_GAP from the window's right edge (null while the feed can't be measured). It scales with the window:
+    // the edge is measured against the live window width, never above where the feed can scroll to, and never so far that the profile's left edge goes under the rail.
+    const restTop = () => {
+      const f = scroller(); if (!f) return null
+      const r = el.getBoundingClientRect()
+      const wantRight = Math.max(window.innerWidth - PIN_GAP, RAIL_LEFT + r.width)
+      const x = Math.min(r.right + f.scrollLeft - wantRight, Math.max(0, f.scrollWidth - f.clientWidth))
+      return Math.max(0, x / PX_PER_SCROLL)
+    }
     const tell = () => { const t = restTop(); if (t === null) delete window.lnvCollapseBy; else window.lnvCollapseBy = t * PX_PER_SCROLL }
     tell()
+    const poll = setInterval(tell, 400) // posts and pictures loading ahead of the profile move it
     const ro = new ResizeObserver(tell); ro.observe(el)
     window.addEventListener('resize', tell)
     const off = () => { pinned = false; acc = 0; setHint(false) }
@@ -129,9 +137,9 @@ function usePinProfile(ref) {
     so.addEventListener('scroll', onScroll)
     return () => {
       window.removeEventListener('wheel', onWheel, { capture: true }); so.removeEventListener('scroll', onScroll); window.removeEventListener('resize', tell)
-      ro.disconnect(); clearTimeout(accTimer); goRef.current = null; delete window.lnvCollapseBy
+      ro.disconnect(); clearInterval(poll); clearTimeout(accTimer); goRef.current = null; delete window.lnvCollapseBy
     }
-  }, [ref])
+  }, [ref, feedRef])
   return { hint, go: () => goRef.current?.() }
 }
 
@@ -360,9 +368,9 @@ function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, click
 export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, commonSection, labels, artists, channels, playlists, follows, followers, jump }) {
   const qc = useQueryClient()
   const rootRef = useRef(null)
-  const { closeD3 } = useLayout() || {}
+  const { closeD3, feedRef } = useLayout() || {}
   useBesideDrawer(rootRef, closeD3)
-  const pin = usePinProfile(rootRef)
+  const pin = usePinProfile(rootRef, feedRef)
   const refresh = () => qc.invalidateQueries({ queryKey: ['wall', username, 'profile'] })
   const sc = p.showcase || { on: true, panels: { recent: true, shelf: true, hl: true, repeat: true } }
   const showShowcase = owner || (sc.on && PANELS.some(([k]) => sc.panels[k]) && (p.shelf || []).length > 0)
