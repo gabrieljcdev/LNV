@@ -164,7 +164,6 @@ function usePinProfile(ref, feedRef) {
 const SBC = 'color-mix(in srgb, currentColor 14%, transparent) transparent'
 const GROW = 'flex .75s cubic-bezier(.65, 0, .2, 1)'
 const FADE_IN = 'lnv-grow-in .5s ease-out .3s both'
-const OPEN_DELAY_MS = 110 // the pointer has to rest on a box a moment before it opens, so skimming across the grid doesn't flicker it
 
 const MONO = "'IBM Plex Mono', ui-monospace, monospace"
 const PANELS = [['shelf', 'Shelf'], ['hl', 'Highlights'], ['repeat', 'On repeat']]
@@ -261,12 +260,10 @@ function Cover({ src, size, radius = 10 }) {
   return <span aria-hidden="true" style={{ display: 'block', width: size, height: size, flex: 'none', borderRadius: radius, background: src ? `var(--theme-dark2) center/cover no-repeat url("${src}")` : 'var(--theme-dark2)' }} />
 }
 
-function Showcase({ p, owner, jump, refresh, onPlaying }) {
+function Showcase({ p, owner, jump, refresh }) {
   const { openD3 } = useLayout() || {}
   const [playing, setPlaying] = useState(null) // the record whose player is open in the shelf
   const [leave, setLeave] = useState(false)
-  // While a player is open the other boxes stop opening on hover (they need a click).
-  useEffect(() => { onPlaying?.(!!playing); return () => onPlaying?.(false) }, [playing, onPlaying])
   const [panel, setPanel] = useState('shelf')
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
@@ -396,17 +393,16 @@ function ListenFoot({ open, mini }) {
 }
 
 // A box that grows. `body` shows when open; closed it shows the count and a one-line teaser.
-function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, clickOnly, foot }) {
+function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, foot }) {
   const timer = useRef(null)
   const [footOpen, setFootOpen] = useState(false)
   useEffect(() => () => clearTimeout(timer.current), [])
   // Opening this box folds the small box under it back to just its title.
   const openMe = () => { setFootOpen(false); onOpen() }
-  const soon = () => { clearTimeout(timer.current); timer.current = setTimeout(openMe, OPEN_DELAY_MS) }
   const now = () => { clearTimeout(timer.current); openMe() }
   return (
-    <div onMouseEnter={clickOnly ? undefined : soon} onMouseLeave={() => clearTimeout(timer.current)} onFocus={now} onClick={now} tabIndex={0}
-      style={{ flex: open ? (wide || 3.4) : 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8, transition: GROW, outline: 'none', cursor: clickOnly && !open ? 'pointer' : undefined }}>
+    <div onFocus={now} onClick={now} tabIndex={0}
+      style={{ flex: open ? (wide || 3.4) : 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8, transition: GROW, outline: 'none', cursor: !open ? 'pointer' : undefined }}>
       <Blk bg={bg} style={{ flex: 1, minWidth: 0, minHeight: 0, padding: '22px 24px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.01em' }}>{title}</div>
         {!open && <>
@@ -433,19 +429,18 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
   const refresh = () => qc.invalidateQueries({ queryKey: ['wall', username, 'profile'] })
   const sc = p.showcase || { on: true, panels: { recent: true, shelf: true, hl: true, repeat: true } }
   const showShowcase = owner || (sc.on && PANELS.some(([k]) => sc.panels[k]) && (p.shelf || []).length > 0)
-  const [lock, setLock] = useState(false)
   const [open, setOpen] = useState(showShowcase ? 'show' : 'fav')
   const fav = (labels || artists || channels) ? true : false
   const boxes = [
     showShowcase && { k: 'show', bg: tone('accent'), title: owner ? 'Your shelf' : 'Their shelf', count: (p.shelf || []).length, teaser: (p.shelf || []).slice(0, 2).map(x => x.title).join(' · ') || 'nothing yet', wide: 4.2,
-      body: <Showcase p={p} owner={owner} jump={jump} refresh={refresh} onPlaying={setLock} /> },
-    fav && { k: 'fav', clickOnly: true, bg: tone('light2'), title: 'Favourites', count: p.labels.length + p.artists.length + (p.channels || []).length, teaser: `${p.labels.filter(x => x.favourite).length + p.artists.filter(x => x.favourite).length + (p.channels || []).length} favourites`,
+      body: <Showcase p={p} owner={owner} jump={jump} refresh={refresh} /> },
+    fav && { k: 'fav', bg: tone('light2'), title: 'Favourites', count: p.labels.length + p.artists.length + (p.channels || []).length, teaser: `${p.labels.filter(x => x.favourite).length + p.artists.filter(x => x.favourite).length + (p.channels || []).length} favourites`,
       body: <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>{labels}{artists}{channels}</div>,
       foot: owner && { bg: tone('dark3'), render: (open, mini) => <AccountsFoot open={open} mini={mini} /> } },
-    playlists && { k: 'pl', clickOnly: true, bg: tone('dark3'), title: 'Playlists', count: owner ? (p.allPlaylists || []).length : p.playlists.length, teaser: owner ? `${p.playlists.length} on your profile` : 'listen', body: playlists,
+    playlists && { k: 'pl', bg: tone('dark3'), title: 'Playlists', count: owner ? (p.allPlaylists || []).length : p.playlists.length, teaser: owner ? `${p.playlists.length} on your profile` : 'listen', body: playlists,
       foot: owner && { bg: tone('light2'), render: (open, mini) => <ListenFoot open={open} mini={mini} /> } },
-    { k: 'fol', bg: tone('light1'), title: 'Following', count: p.follows.total, teaser: p.follows.names.slice(0, 2).join(', ') || 'nobody yet', body: follows },
-    { k: 'fan', bg: tone('accent'), title: 'Followers', count: (p.followers || { total: 0 }).total, teaser: (p.followers?.names || []).slice(0, 2).join(', ') || 'nobody yet', body: followers },
+    { k: 'fol', bg: tone('light1'), title: 'Following and followers', count: p.follows.total, teaser: `following · ${(p.followers || { total: 0 }).total} followers`,
+      body: <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>{follows}{followers}</div> },
     owner ? { k: 'me', bg: tone('showcase'), title: 'Only you see this', count: 3, teaser: 'hearts · replies · settings', body: ownerExtras }
       : commonSection && { k: 'com', bg: tone('dark3'), title: 'In common with you', count: 0, teaser: 'open to see', body: commonSection, noCount: true },
   ].filter(Boolean)
@@ -453,7 +448,7 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
   const r1 = boxes.slice(0, 3), r2 = boxes.slice(3)
   const row = list => (
     <div style={{ display: 'flex', gap: 8, flex: list.some(b => b.k === cur) ? 3.4 : 1, minHeight: 0, transition: GROW }}>
-      {list.map(b => <GrowBox key={b.k} bg={b.bg} title={b.title} count={b.count} teaser={b.teaser} wide={b.wide} clickOnly={b.clickOnly || lock} foot={b.foot || null} open={b.k === cur} onOpen={() => setOpen(b.k)}>{b.body}</GrowBox>)}
+      {list.map(b => <GrowBox key={b.k} bg={b.bg} title={b.title} count={b.count} teaser={b.teaser} wide={b.wide} foot={b.foot || null} open={b.k === cur} onOpen={() => setOpen(b.k)}>{b.body}</GrowBox>)}
     </div>
   )
   return (
