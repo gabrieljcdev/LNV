@@ -412,7 +412,7 @@ function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, foot 
         {open && <div data-inner-scroll style={{ flex: 1, minHeight: 0, marginTop: 14, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: SBC, display: 'flex', flexDirection: 'column', animation: FADE_IN }}>{children}</div>}
       </Blk>
       {foot && (
-        <div onClick={e => { e.stopPropagation(); if (!open) setFootOpen(v => !v) }} onFocus={e => e.stopPropagation()} style={{ flex: open ? '0 0 46px' : footOpen ? '0 0 58%' : '0 0 20%', minHeight: open ? 0 : 54, minWidth: 0, display: 'flex', transition: GROW, cursor: open ? 'default' : 'pointer' }}>
+        <div onClick={e => { e.stopPropagation(); if (!open) setFootOpen(v => !v) }} onFocus={e => e.stopPropagation()} tabIndex={-1} style={{ outline: 'none', flex: open ? '0 0 46px' : footOpen ? '0 0 58%' : '0 0 20%', minHeight: open ? 0 : 54, minWidth: 0, display: 'flex', transition: GROW, cursor: open ? 'default' : 'pointer' }}>
           <Blk bg={foot.bg} style={{ flex: 1, minWidth: 0, minHeight: 0, padding: open ? '0 16px' : '8px 16px', display: 'flex', flexDirection: footOpen && !open ? 'column' : 'row', alignItems: footOpen && !open ? 'stretch' : 'center', gap: footOpen && !open ? 12 : 14, overflow: 'hidden' }}>{foot.render(footOpen && !open, open)}</Blk>
         </div>
       )}
