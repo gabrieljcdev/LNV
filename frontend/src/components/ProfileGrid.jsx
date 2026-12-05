@@ -11,6 +11,9 @@ import TrackPlayer from './TrackPlayer'
 import { playableTracks } from '../lib/collections'
 import { queue, queueEmbed } from '../lib/queue'
 import { toEmbedSrc } from '../lib/embeds'
+import { SOURCE_NAME, useSourcePref } from '../lib/sources'
+import { useDiscogsAccount } from '../lib/discogsAccount'
+import { DiscogsConnect } from './DiscogsConnect'
 import { useLayout } from '../context/LayoutContext'
 import { Blk } from './Blocks'
 
@@ -357,15 +360,46 @@ function Showcase({ p, owner, jump, refresh, onPlaying }) {
   )
 }
 
+// Two small boxes that sit under Favourites and Playlists on your own profile (gabriel, 5 Dec 2026), about a fifth of the column each.
+const chipStyle = (on, idle) => ({ border: '1px solid color-mix(in srgb, currentColor ' + (on ? 65 : 26) + '%, transparent)', background: on ? 'color-mix(in srgb, currentColor 18%, transparent)' : 'none', color: 'inherit', borderRadius: 99, padding: '3px 10px', fontFamily: 'inherit', fontSize: 12, fontWeight: 500, cursor: idle ? 'default' : 'pointer', opacity: idle ? 0.45 : 1, whiteSpace: 'nowrap' })
+const footTitle = { fontSize: 15, fontWeight: 600, letterSpacing: '-0.01em', whiteSpace: 'nowrap', flex: 'none' }
+const footChips = { display: 'flex', gap: 6, flex: 1, minWidth: 0, overflow: 'hidden' } // one line: the box is only a fifth of the column tall
+
+// Accounts: Discogs connects for real (its own dialog); the others need approval from each service first, so they wait here, greyed.
+function AccountsFoot() {
+  const { data: st } = useDiscogsAccount()
+  const [dlg, setDlg] = useState(false)
+  const waiting = [['spotify', 'Spotify'], ['youtube', 'YouTube'], ['soundcloud', 'SoundCloud'], ['bandcamp', 'Bandcamp'], ['apple', 'Apple Music']]
+  return <>
+    <div style={footTitle}>Accounts</div>
+    <div style={footChips}>
+      <button onClick={() => setDlg(true)} style={chipStyle(!!st?.linked, false)} title={st?.linked ? 'Discogs is connected: manage it' : 'Connect your Discogs account'}>{st?.linked ? '✓ ' : ''}Discogs</button>
+      {waiting.map(([k, name]) => <button key={k} disabled style={chipStyle(false, true)} title={`${name} sign-in is waiting on ${name}'s approval`}>{name}</button>)}
+    </div>
+    {dlg && createPortal(<DiscogsConnect onClose={() => setDlg(false)} />, document.body)}
+  </>
+}
+
+// Listen on: the platform tried first when a track has more than one link (the same choice the nav tool makes, lib/sources.js).
+function ListenFoot() {
+  const [pref, setPref] = useSourcePref()
+  return <>
+    <div style={footTitle}>Listen on</div>
+    <div style={footChips}>
+      {Object.entries(SOURCE_NAME).map(([k, name]) => <button key={k} onClick={() => setPref(pref === k ? '' : k)} aria-pressed={pref === k} style={chipStyle(pref === k, false)} title={pref === k ? 'Your first choice: click to clear' : `Try ${name} first`}>{name}</button>)}
+    </div>
+  </>
+}
+
 // A box that grows. `body` shows when open; closed it shows the count and a one-line teaser.
-function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, clickOnly }) {
+function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, clickOnly, foot }) {
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
   const soon = () => { clearTimeout(timer.current); timer.current = setTimeout(onOpen, OPEN_DELAY_MS) }
   const now = () => { clearTimeout(timer.current); onOpen() }
   return (
     <div onMouseEnter={clickOnly ? undefined : soon} onMouseLeave={() => clearTimeout(timer.current)} onFocus={now} onClick={now} tabIndex={0}
-      style={{ flex: open ? (wide || 3.4) : 1, minWidth: 0, minHeight: 0, display: 'flex', transition: GROW, outline: 'none', cursor: clickOnly && !open ? 'pointer' : undefined }}>
+      style={{ flex: open ? (wide || 3.4) : 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8, transition: GROW, outline: 'none', cursor: clickOnly && !open ? 'pointer' : undefined }}>
       <Blk bg={bg} style={{ flex: 1, minWidth: 0, minHeight: 0, padding: '22px 24px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.01em' }}>{title}</div>
         {!open && <>
@@ -374,6 +408,11 @@ function GrowBox({ bg, title, count, teaser, open, onOpen, children, wide, click
         </>}
         {open && <div data-inner-scroll style={{ flex: 1, minHeight: 0, marginTop: 14, overflowY: 'auto', scrollbarWidth: 'thin', scrollbarColor: SBC, display: 'flex', flexDirection: 'column', animation: FADE_IN }}>{children}</div>}
       </Blk>
+      {foot && (
+        <div onClick={e => e.stopPropagation()} onFocus={e => e.stopPropagation()} style={{ flex: '0 0 20%', minHeight: 54, minWidth: 0, display: 'flex' }}>
+          <Blk bg={foot.bg} style={{ flex: 1, minWidth: 0, minHeight: 0, padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 14, overflow: 'hidden' }}>{foot.node}</Blk>
+        </div>
+      )}
     </div>
   )
 }
@@ -393,9 +432,11 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
   const boxes = [
     showShowcase && { k: 'show', bg: tone('accent'), title: owner ? 'Your shelf' : 'Their shelf', count: (p.shelf || []).length, teaser: (p.shelf || []).slice(0, 2).map(x => x.title).join(' · ') || 'nothing yet', wide: 4.2,
       body: <Showcase p={p} owner={owner} jump={jump} refresh={refresh} onPlaying={setLock} /> },
-    fav && { k: 'fav', clickOnly: true, bg: tone('light2'), title: 'Labels, artists, channels', count: p.labels.length + p.artists.length + (p.channels || []).length, teaser: `${p.labels.filter(x => x.favourite).length + p.artists.filter(x => x.favourite).length + (p.channels || []).length} favourites`,
-      body: <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>{labels}{artists}{channels}</div> },
-    playlists && { k: 'pl', clickOnly: true, bg: tone('dark3'), title: 'Playlists', count: owner ? (p.allPlaylists || []).length : p.playlists.length, teaser: owner ? `${p.playlists.length} on your profile` : 'listen', body: playlists },
+    fav && { k: 'fav', clickOnly: true, bg: tone('light2'), title: 'Favourites', count: p.labels.length + p.artists.length + (p.channels || []).length, teaser: `${p.labels.filter(x => x.favourite).length + p.artists.filter(x => x.favourite).length + (p.channels || []).length} favourites`,
+      body: <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>{labels}{artists}{channels}</div>,
+      foot: owner && { bg: tone('dark3'), node: <AccountsFoot /> } },
+    playlists && { k: 'pl', clickOnly: true, bg: tone('dark3'), title: 'Playlists', count: owner ? (p.allPlaylists || []).length : p.playlists.length, teaser: owner ? `${p.playlists.length} on your profile` : 'listen', body: playlists,
+      foot: owner && { bg: tone('light2'), node: <ListenFoot /> } },
     { k: 'fol', bg: tone('light1'), title: 'Following', count: p.follows.total, teaser: p.follows.names.slice(0, 2).join(', ') || 'nobody yet', body: follows },
     { k: 'fan', bg: tone('accent'), title: 'Followers', count: (p.followers || { total: 0 }).total, teaser: (p.followers?.names || []).slice(0, 2).join(', ') || 'nobody yet', body: followers },
     owner ? { k: 'me', bg: tone('showcase'), title: 'Only you see this', count: 3, teaser: 'hearts · replies · settings', body: ownerExtras }
@@ -405,7 +446,7 @@ export function ProfileGrid({ p, username, owner, tone, identity, ownerExtras, c
   const r1 = boxes.slice(0, 3), r2 = boxes.slice(3)
   const row = list => (
     <div style={{ display: 'flex', gap: 8, flex: list.some(b => b.k === cur) ? 3.4 : 1, minHeight: 0, transition: GROW }}>
-      {list.map(b => <GrowBox key={b.k} bg={b.bg} title={b.title} count={b.count} teaser={b.teaser} wide={b.wide} clickOnly={b.clickOnly || lock} open={b.k === cur} onOpen={() => setOpen(b.k)}>{b.body}</GrowBox>)}
+      {list.map(b => <GrowBox key={b.k} bg={b.bg} title={b.title} count={b.count} teaser={b.teaser} wide={b.wide} clickOnly={b.clickOnly || lock} foot={b.foot || null} open={b.k === cur} onOpen={() => setOpen(b.k)}>{b.body}</GrowBox>)}
     </div>
   )
   return (
